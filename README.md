@@ -1,73 +1,79 @@
-# Welcome to your Lovable project
+# Masira & CO Consulting Ltd — website
 
-## Project info
+Marketing site, insights blog, M-Pesa payments and admin dashboard for
+[masiraconsultingltd.com](https://masiraconsultingltd.com).
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+**Stack:** React 18 · TypeScript · Vite 7 · Tailwind CSS · Radix UI · Vercel (static + serverless functions) · Supabase · Resend · Safaricom Daraja.
 
-## How can I edit this code?
+## Commands
 
-There are several ways of editing your application.
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Local dev server on http://localhost:8080 |
+| `npm run build` | Production build **with prerendering** → `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm test` | Unit tests (Vitest) |
+| `npm run lint` / `npm run typecheck` | ESLint / TypeScript |
+| `npm run images` | Regenerate optimised images from `src/assets/source/` |
 
-**Use Lovable**
+## How it works
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
+### Static prerendering (SSG)
+`vite build` builds the client app, then a small plugin in `vite.config.ts`
+builds `src/entry-server.tsx` and runs `scripts/prerender.mjs`, which renders
+every route to real HTML (`dist/about.html`, `dist/blog/<slug>.html`, `404.html`, …)
+with its own title, meta tags and JSON-LD, and regenerates `sitemap.xml`.
+Visitors and search engines get complete HTML instantly; React then hydrates it.
+Vercel serves `/about` from `about.html` via `cleanUrls`; unknown URLs get `404.html`
+with a real 404 status.
 
-Changes made via Lovable will be committed automatically to this repo.
+The route list lives in `src/entry-server.tsx` (`prerenderPaths`). **When you add a
+page, add it to `src/routes.tsx` and to `prerenderPaths`.** Blog articles are added
+automatically.
 
-**Use your preferred IDE**
+### Performance budget
+- Pages are code-split (`src/routes.tsx`); each page's JS is `modulepreload`ed in its HTML, and links prefetch the next page on hover/touch.
+- Animations are CSS + a single `IntersectionObserver` (`components/Reveal.tsx`) — no animation library.
+- Mobile menu, legal dialogs, toasts and the Google Map load only when needed.
+- Fonts are self-hosted (Geist + Instrument Serif) and preloaded.
+- Hero image ships as responsive AVIF/WebP (9–53 KB instead of 160 KB).
+- Google Analytics loads on first interaction (or after 5 s).
+- Glows use radial gradients, not `filter: blur()` (cheap on low-end phones).
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+### Content
+| What | Where |
+| --- | --- |
+| Phone numbers, email, address, WhatsApp | `src/lib/site.ts` |
+| Services (home, services page, footer, contact form) | `src/data/services.ts` |
+| Article list (title, excerpt, date, image) | `src/data/articles.ts` |
+| Article body text | `src/data/article-bodies.ts` |
+| Testimonials / stats / team | `src/components/home/*`, `src/pages/About.tsx` |
+| Privacy policy & terms | `src/components/legal/LegalContent.tsx` |
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
+Article body format: blank-line separated paragraphs; lines starting with `• ` or `1. `
+become lists; short lines ending in `:` become subheadings; `Lead — text` is bolded.
 
-Follow these steps:
+### Design system
+Tokens are CSS variables in `src/index.css` (light + dark) mapped in
+`tailwind.config.ts`. Brand constants: `ink` (navy), `brand` (logo teal),
+`highlight` (bright teal for dark backgrounds). Display sizes: `text-display-xl/lg/md`.
+Section helpers: `PageHero`, `SectionHeading`, `CTASection`.
 
-```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
+## Serverless API (`/api`)
 
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/contact` | Saves enquiry to Supabase, emails client + admin |
+| `POST /api/subscribe` | Newsletter signup |
+| `POST /api/admin` | Password-protected dashboard data |
+| `POST /api/mpesa-stkpush` | Starts an M-Pesa STK push |
+| `POST /api/mpesa-callback` | Safaricom result callback |
+| `GET /api/mpesa-status` | Payment status (polled by the payment page) |
 
-# Step 3: Install the necessary dependencies.
-npm i
+All user input is validated and HTML-escaped before it goes into emails; forms
+are rate-limited per IP; the contact form has a spam honeypot.
 
-# Step 4: Start the development server with auto-reloading and an instant preview.
-npm run dev
-```
-
-**Edit a file directly in GitHub**
-
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
-
-**Use GitHub Codespaces**
-
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
-
-## What technologies are used for this project?
-
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-
-## How can I deploy this project?
-
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
-
-## Can I connect a custom domain to my Lovable project?
-
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+### Environment variables
+See `.env.example`. Set them in Vercel → Project → Settings → Environment Variables.
+`MPESA_CALLBACK_SECRET` is strongly recommended: without it, anyone could post a
+fake "payment completed" callback.

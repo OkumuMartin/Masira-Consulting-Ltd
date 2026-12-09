@@ -1,26 +1,19 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
+import { clientIp, normalizeKenyanPhone, rateLimited, str } from "./_lib";
 
-const supabase = createClient(
-  process.env.SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+const supabase = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 
 const BASE_URL =
-  process.env.MPESA_ENV === "production"
-    ? "https://api.safaricom.co.ke"
-    : "https://sandbox.safaricom.co.ke";
+  process.env.MPESA_ENV === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
 
-async function getAccessToken() {
-  const auth = Buffer.from(
-    `${process.env.MPESA_CONSUMER_KEY}:${process.env.MPESA_CONSUMER_SECRET}`
-  ).toString("base64");
-
-  const res = await fetch(
-    `${BASE_URL}/oauth/v1/generate?grant_type=client_credentials`,
-    { headers: { Authorization: `Basic ${auth}` } }
-  );
-  const data = await res.json();
+async function getAccessToken(): Promise<string> {
+  const auth = Buffer.from(`${process.env.MPESA_CONSUMER_KEY}:${process.env.MPESA_CONSUMER_SECRET}`).toString("base64");
+  const res = await fetch(`${BASE_URL}/oauth/v1/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${auth}` },
+  });
+  const data = (await res.json().catch(() => ({}))) as { access_token?: string };
+  if (!res.ok || !data.access_token) throw new Error(`M-Pesa auth failed (${res.status})`);
   return data.access_token;
 }
 
@@ -37,18 +30,30 @@ function getTimestamp() {
   );
 }
 
+/** Public base URL for the callback (prefer configured SITE_URL over the Host header). */
+function callbackUrl(req: VercelRequest) {
+  const base = process.env.SITE_URL?.replace(/\/$/, "") || `https://${req.headers.host}`;
+  const secret = process.env.MPESA_CALLBACK_SECRET;
+  return `${base}/api/mpesa-callback${secret ? `?token=${encodeURIComponent(secret)}` : ""}`;
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  if (req.method !== "POST") return res.status(405).end();
+  if (req.method !== "POST") return res.status(405).json({ success: false, error: "Method not allowed" });
 
-  const { phone, amount, purpose, clientName } = req.body;
-
-  if (!phone || !amount) {
-    return res.status(400).json({ error: "Phone number and amount are required" });
+  // Stops anyone using the endpoint to spam payment prompts to other people's phones.
+  if (rateLimited(`stk:${clientIp(req)}`, 5, 10 * 60_000)) {
+    return res.status(429).json({ success: false, error: "Too many payment attempts. Please wait a few minutes." });
   }
 
-  let formattedPhone = phone.replace(/\s+/g, "").replace(/^0/, "254").replace(/^\+/, "");
-  if (!formattedPhone.startsWith("254")) {
-    formattedPhone = "254" + formattedPhone;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const phone = normalizeKenyanPhone(body.phone);
+  const amount = Math.round(Number(body.amount));
+  const purpose = str(body.purpose, 60) || "Consulting Payment";
+  const clientName = str(body.clientName, 100);
+
+  if (!phone) return res.status(400).json({ success: false, error: "Please enter a valid M-Pesa phone number." });
+  if (!Number.isFinite(amount) || amount < 1) {
+    return res.status(400).json({ success: false, error: "Please enter a valid amount." });
   }
 
   try {
@@ -58,57 +63,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const passkey = process.env.MPESA_PASSKEY!;
     const password = Buffer.from(shortcode + passkey + timestamp).toString("base64");
 
-    const callbackUrl = `https://${req.headers.host}/api/mpesa-callback`;
-
     const stkRes = await fetch(`${BASE_URL}/mpesa/stkpush/v1/processrequest`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
+      headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         BusinessShortCode: shortcode,
         Password: password,
         Timestamp: timestamp,
         TransactionType: "CustomerPayBillOnline",
-        Amount: Math.round(amount),
-        PartyA: formattedPhone,
+        Amount: amount,
+        PartyA: phone,
         PartyB: shortcode,
-        PhoneNumber: formattedPhone,
-        CallBackURL: callbackUrl,
+        PhoneNumber: phone,
+        CallBackURL: callbackUrl(req),
         AccountReference: "Masira Consulting",
-        TransactionDesc: purpose || "Consulting Payment",
+        TransactionDesc: purpose,
       }),
     });
+    const stkData = (await stkRes.json().catch(() => ({}))) as {
+      ResponseCode?: string;
+      CheckoutRequestID?: string;
+      MerchantRequestID?: string;
+      errorMessage?: string;
+    };
 
-    const stkData = await stkRes.json();
-
-    if (stkData.ResponseCode === "0") {
-      await supabase.from("payments").insert([
-        {
-          checkout_request_id: stkData.CheckoutRequestID,
-          merchant_request_id: stkData.MerchantRequestID,
-          phone: formattedPhone,
-          amount: amount,
-          purpose: purpose || "Consulting Payment",
-          client_name: clientName || "",
-          status: "pending",
-        },
-      ]);
-
-      return res.status(200).json({
-        success: true,
-        message: "STK Push sent. Check your phone to complete payment.",
-        checkoutRequestId: stkData.CheckoutRequestID,
-      });
-    } else {
-      return res.status(400).json({
-        success: false,
-        error: stkData.errorMessage || "Failed to initiate payment",
-      });
+    if (stkData.ResponseCode !== "0") {
+      return res.status(400).json({ success: false, error: stkData.errorMessage || "Failed to initiate payment" });
     }
+
+    const { error: dbError } = await supabase.from("payments").insert([
+      {
+        checkout_request_id: stkData.CheckoutRequestID,
+        merchant_request_id: stkData.MerchantRequestID,
+        phone,
+        amount,
+        purpose,
+        client_name: clientName,
+        status: "pending",
+      },
+    ]);
+    if (dbError) console.error("stkpush: db insert failed", dbError);
+
+    return res.status(200).json({
+      success: true,
+      message: "STK Push sent. Check your phone to complete payment.",
+      checkoutRequestId: stkData.CheckoutRequestID,
+    });
   } catch (error) {
-    console.error("STK Push error:", error);
-    return res.status(500).json({ error: "Payment request failed. Please try again." });
+    console.error("stkpush: error", error);
+    return res.status(500).json({ success: false, error: "Payment request failed. Please try again." });
   }
 }

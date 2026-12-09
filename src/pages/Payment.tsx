@@ -1,360 +1,459 @@
-import { useState } from "react";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import SEOHead from "@/components/SEOHead";
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Building2, Check, CheckCircle2, Copy, Loader2, Lock, Mail, ShieldCheck, Smartphone, XCircle } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Smartphone, Building2, CheckCircle, Copy, ShieldCheck, ArrowRight, Loader2 } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Reveal } from "@/components/Reveal";
+import { SEO } from "@/components/SEO";
+import { PageHero } from "@/components/sections/PageHero";
+import { SITE, primaryPhone } from "@/lib/site";
+import { normalizeKenyanPhone } from "@/lib/validation";
+import { cn } from "@/lib/utils";
 
-const bankDetails = {
-  accountName: "MASIRA CONSULTING LTD",
-  accountNumber: "1600287121641",
-  branch: "FEDHA BRANCH, NAIROBI",
-  bank: "EQUITY BANK KENYA",
-  swiftCode: "EQBLKENA",
-};
+const bankDetails = [
+  { label: "Bank", value: "EQUITY BANK KENYA" },
+  { label: "Account name", value: "MASIRA CONSULTING LTD" },
+  { label: "Account number", value: "1600287121641" },
+  { label: "Branch", value: "FEDHA BRANCH, NAIROBI" },
+  { label: "SWIFT code", value: "EQBLKENA" },
+];
 
-const Payment = () => {
-  const { toast } = useToast();
-  const [activeTab, setActiveTab] = useState<"mpesa" | "bank">("mpesa");
-  const [form, setForm] = useState({ name: "", phone: "", amount: "", purpose: "" });
-  const [status, setStatus] = useState<"idle" | "sending" | "waiting" | "success" | "failed">("idle");
-  const [copied, setCopied] = useState<string | null>(null);
+const PURPOSES = ["Consultation Fee", "Service Invoice", "Retainer Payment", "Training Fee", "Other"];
 
-  const copyToClipboard = (text: string, label: string) => {
-    navigator.clipboard.writeText(text);
-    setCopied(label);
-    toast({ title: "Copied!", description: `${label} copied to clipboard.` });
-    setTimeout(() => setCopied(null), 2000);
-  };
+type Status =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "waiting"; checkoutRequestId: string; phone: string }
+  | { kind: "success"; receipt?: string; amount?: number }
+  | { kind: "failed"; message: string }
+  | { kind: "timeout" };
 
-  const handleMpesaSubmit = async (e: React.FormEvent) => {
+const POLL_INTERVAL = 3000;
+const POLL_TIMEOUT = 120_000;
+
+export default function Payment() {
+  const [tab, setTab] = useState<"mpesa" | "bank">("mpesa");
+
+  return (
+    <>
+      <SEO
+        title="Make a Payment"
+        path="/payment"
+        description="Pay Masira & CO Consulting Ltd securely via M-Pesa STK push or bank transfer to our Equity Bank account."
+      />
+      <PageHero
+        eyebrow="Secure payments"
+        breadcrumb={[{ label: "Payment" }]}
+        title={
+          <>
+            Make a <span className="serif-accent text-gradient">payment.</span>
+          </>
+        }
+        description="Pay for consultations, invoices or retainers in seconds with M-Pesa, or by direct bank transfer."
+      />
+
+      <section className="py-16 md:py-24">
+        <div className="container max-w-3xl">
+          <Reveal>
+            <div role="tablist" aria-label="Payment method" className="grid grid-cols-2 gap-2 rounded-2xl border bg-muted/50 p-1.5">
+              <TabButton id="mpesa" active={tab === "mpesa"} onClick={() => setTab("mpesa")} icon={Smartphone} title="M-Pesa" subtitle="Instant STK push" />
+              <TabButton id="bank" active={tab === "bank"} onClick={() => setTab("bank")} icon={Building2} title="Bank transfer" subtitle="Equity Bank" />
+            </div>
+
+            <div className="mt-6">
+              <div role="tabpanel" id="panel-mpesa" aria-labelledby="tab-mpesa" hidden={tab !== "mpesa"}>
+                <MpesaPanel />
+              </div>
+              <div role="tabpanel" id="panel-bank" aria-labelledby="tab-bank" hidden={tab !== "bank"}>
+                <BankPanel />
+              </div>
+            </div>
+
+            <p className="mt-8 flex items-center justify-center gap-2 text-center text-sm text-muted-foreground">
+              <Lock aria-hidden className="h-3.5 w-3.5" />
+              Need help?{" "}
+              <a href={`tel:${primaryPhone.tel}`} className="font-medium text-primary hover:underline">
+                Call {primaryPhone.display}
+              </a>
+            </p>
+          </Reveal>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function TabButton({
+  id,
+  active,
+  onClick,
+  icon: Icon,
+  title,
+  subtitle,
+}: {
+  id: string;
+  active: boolean;
+  onClick: () => void;
+  icon: typeof Smartphone;
+  title: string;
+  subtitle: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      id={`tab-${id}`}
+      aria-selected={active}
+      aria-controls={`panel-${id}`}
+      onClick={onClick}
+      className={cn(
+        "flex items-center justify-center gap-3 rounded-xl px-4 py-3.5 text-left transition-all duration-300",
+        active ? "bg-card shadow-soft" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors",
+          active ? "bg-primary text-primary-foreground" : "bg-muted",
+        )}
+      >
+        <Icon aria-hidden className="h-5 w-5" />
+      </span>
+      <span>
+        <span className={cn("block text-sm font-semibold", active && "text-foreground")}>{title}</span>
+        <span className="hidden text-xs text-muted-foreground sm:block">{subtitle}</span>
+      </span>
+    </button>
+  );
+}
+
+function Panel({ children }: { children: ReactNode }) {
+  return <div className="surface-card p-6 sm:p-10">{children}</div>;
+}
+
+function MpesaPanel() {
+  const [form, setForm] = useState({ name: "", phone: "", amount: "", purpose: PURPOSES[0] });
+  const [errors, setErrors] = useState<{ phone?: string; amount?: string }>({});
+  const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const cancelled = useRef(false);
+
+  useEffect(() => {
+    cancelled.current = false;
+    return () => {
+      cancelled.current = true;
+    };
+  }, []);
+
+  // Poll our status endpoint until Safaricom's callback marks the payment.
+  useEffect(() => {
+    if (status.kind !== "waiting") return;
+    const started = Date.now();
+    let timer: number;
+
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/mpesa-status?checkoutRequestId=${encodeURIComponent(status.checkoutRequestId)}`);
+        if (res.ok) {
+          const data: { status?: string; mpesa_receipt?: string; amount?: number; result_desc?: string } = await res.json();
+          if (cancelled.current) return;
+          if (data.status === "completed") {
+            setStatus({ kind: "success", receipt: data.mpesa_receipt, amount: data.amount });
+            return;
+          }
+          if (data.status === "failed") {
+            setStatus({ kind: "failed", message: data.result_desc || "The payment was cancelled or declined." });
+            return;
+          }
+        }
+      } catch {
+        /* transient network error — keep polling */
+      }
+      if (Date.now() - started > POLL_TIMEOUT) setStatus({ kind: "timeout" });
+      else timer = window.setTimeout(poll, POLL_INTERVAL);
+    };
+
+    timer = window.setTimeout(poll, POLL_INTERVAL);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.phone || !form.amount) {
-      toast({ title: "Missing details", description: "Please enter your phone number and amount.", variant: "destructive" });
-      return;
-    }
-    setStatus("sending");
+    const phone = normalizeKenyanPhone(form.phone);
+    const amount = Number(form.amount);
+    const found: typeof errors = {};
+    if (!phone) found.phone = "Enter a valid Safaricom number, e.g. 0712 345 678.";
+    if (!Number.isInteger(amount) || amount < 1) found.amount = "Enter a whole amount of at least KES 1.";
+    setErrors(found);
+    if (Object.keys(found).length) return;
+
+    setStatus({ kind: "sending" });
     try {
       const res = await fetch("/api/mpesa-stkpush", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone: form.phone,
-          amount: form.amount,
-          purpose: form.purpose,
-          clientName: form.name,
-        }),
+        body: JSON.stringify({ phone, amount, purpose: form.purpose, clientName: form.name }),
       });
-      const data = await res.json();
-      if (data.success) {
-        setStatus("success");
-        toast({ title: "Check your phone!", description: "Enter your M-Pesa PIN to complete the payment." });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success && data.checkoutRequestId) {
+        setStatus({ kind: "waiting", checkoutRequestId: data.checkoutRequestId, phone: form.phone });
       } else {
-        setStatus("failed");
-        toast({ title: "Payment failed", description: data.error || "Please try again.", variant: "destructive" });
+        setStatus({ kind: "idle" });
+        toast.error("Couldn't start the payment", { description: data.error || "Please try again." });
       }
     } catch {
-      setStatus("failed");
-      toast({ title: "Network error", description: "Please check your connection and try again.", variant: "destructive" });
+      setStatus({ kind: "idle" });
+      toast.error("Network error", { description: "Check your connection and try again." });
     }
   };
 
-  const resetForm = () => {
-    setStatus("idle");
-    setForm({ name: "", phone: "", amount: "", purpose: "" });
+  const reset = () => {
+    setStatus({ kind: "idle" });
+    setForm((f) => ({ ...f, amount: "" }));
   };
 
+  if (status.kind === "waiting") {
+    return (
+      <Panel>
+        <StatusView
+          icon={
+            <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-secondary text-primary">
+              <span className="absolute inset-0 animate-ping rounded-full bg-primary/20" />
+              <Smartphone className="h-7 w-7" />
+            </span>
+          }
+          title="Check your phone"
+          text={`We've sent an M-Pesa prompt to ${status.phone}. Enter your PIN to complete the payment — this page will update automatically.`}
+        >
+          <p className="inline-flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            <Loader2 className="h-4 w-4 animate-spin" /> Waiting for confirmation…
+          </p>
+        </StatusView>
+      </Panel>
+    );
+  }
+
+  if (status.kind === "success") {
+    return (
+      <Panel>
+        <StatusView
+          icon={
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10 text-success">
+              <CheckCircle2 className="h-8 w-8" />
+            </span>
+          }
+          title="Payment received — thank you!"
+          text="Your payment has been confirmed. A copy of the M-Pesa receipt has also been sent to you by SMS."
+        >
+          {status.receipt && (
+            <p className="rounded-xl bg-muted px-5 py-3 font-mono text-sm">
+              Receipt: <strong>{status.receipt}</strong>
+              {status.amount ? ` · KES ${Number(status.amount).toLocaleString("en-KE")}` : ""}
+            </p>
+          )}
+          <Button variant="outline" onClick={reset}>
+            Make another payment
+          </Button>
+        </StatusView>
+      </Panel>
+    );
+  }
+
+  if (status.kind === "failed" || status.kind === "timeout") {
+    return (
+      <Panel>
+        <StatusView
+          icon={
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <XCircle className="h-8 w-8" />
+            </span>
+          }
+          title={status.kind === "failed" ? "Payment not completed" : "Still waiting for confirmation"}
+          text={
+            status.kind === "failed"
+              ? status.message
+              : `We haven't received confirmation yet. If you completed the payment you'll get an M-Pesa SMS — forward the receipt to ${SITE.email} and we'll reconcile it.`
+          }
+        >
+          <Button onClick={reset}>Try again</Button>
+        </StatusView>
+      </Panel>
+    );
+  }
+
   return (
-    <div className="min-h-screen">
-      <SEOHead
-        title="Make a Payment"
-        description="Securely pay Masira & CO Consulting Ltd via M-Pesa or Equity Bank transfer."
-        path="/payment"
-      />
-      <Navbar />
-      <main>
-        {/* Hero */}
-        <section className="pt-32 pb-16 bg-gradient-primary">
-          <div className="container">
-            <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="max-w-2xl"
-            >
-              <div className="inline-flex items-center gap-2 bg-secondary/20 border border-secondary/30 rounded-full px-4 py-1.5 mb-6">
-                <div className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-                <span className="text-secondary text-sm font-medium">Secure Payments</span>
-              </div>
-              <h1 className="text-4xl md:text-5xl font-display font-bold text-primary-foreground mb-6">
-                Make a Payment
-              </h1>
-              <p className="text-primary-foreground/80 text-lg leading-relaxed">
-                Pay for consultations, invoices, or service fees securely using M-Pesa or direct bank transfer.
-              </p>
-            </motion.div>
+    <Panel>
+      <h2 className="text-2xl font-semibold text-foreground">Pay with M-Pesa</h2>
+      <p className="mt-2 text-sm text-muted-foreground">You'll receive a secure prompt on your phone to enter your PIN.</p>
+      <form onSubmit={submit} noValidate className="mt-8 space-y-6">
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div>
+            <label htmlFor="pay-name" className="mb-2 block text-sm font-medium">
+              Full name
+            </label>
+            <Input id="pay-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Jane Wanjiku" />
           </div>
-        </section>
-
-        {/* Payment Section */}
-        <section className="py-20">
-          <div className="container max-w-2xl">
-
-            {/* Tab Selector */}
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="grid grid-cols-2 gap-3 mb-8"
-            >
-              <button
-                onClick={() => setActiveTab("mpesa")}
-                className={`flex items-center justify-center gap-3 p-4 rounded-2xl border-2 transition-all ${
-                  activeTab === "mpesa"
-                    ? "border-green-500 bg-green-50 dark:bg-green-950"
-                    : "border-border bg-card hover:border-green-300"
-                }`}
-              >
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                  activeTab === "mpesa" ? "bg-green-500" : "bg-muted"
-                }`}>
-                  <Smartphone className={`w-5 h-5 ${activeTab === "mpesa" ? "text-white" : "text-muted-foreground"}`} />
-                </div>
-                <div className="text-left">
-                  <p className={`font-semibold text-sm ${activeTab === "mpesa" ? "text-green-700 dark:text-green-400" : "text-foreground"}`}>
-                    M-Pesa
-                  </p>
-                  <p className="text-xs text-muted-foreground">Instant payment</p>
-                </div>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("bank")}
-                className={`flex items-center justify-center gap-3 p-4 rounded-2xl border-2 transition-all ${
-                  activeTab === "bank"
-                    ? "border-blue-500 bg-blue-50 dark:bg-blue-950"
-                    : "border-border bg-card hover:border-blue-300"
-                }`}
-              >
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${
-                  activeTab === "bank" ? "bg-blue-600" : "bg-muted"
-                }`}>
-                  <Building2 className={`w-5 h-5 ${activeTab === "bank" ? "text-white" : "text-muted-foreground"}`} />
-                </div>
-                <div className="text-left">
-                  <p className={`font-semibold text-sm ${activeTab === "bank" ? "text-blue-700 dark:text-blue-400" : "text-foreground"}`}>
-                    Bank Transfer
-                  </p>
-                  <p className="text-xs text-muted-foreground">Equity Bank</p>
-                </div>
-              </button>
-            </motion.div>
-
-            {/* M-Pesa Tab */}
-            {activeTab === "mpesa" && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-card rounded-2xl p-8 shadow-card"
-              >
-                {status === "success" ? (
-                  <div className="text-center py-8">
-                    <CheckCircle className="w-16 h-16 text-green-500 mx-auto mb-4" />
-                    <h2 className="text-2xl font-display font-bold text-foreground mb-2">STK Push Sent!</h2>
-                    <p className="text-muted-foreground mb-6">Check your phone and enter your M-Pesa PIN to complete the payment.</p>
-                    <Button onClick={resetForm} variant="outline">Make Another Payment</Button>
-                  </div>
-                ) : status === "failed" ? (
-                  <div className="text-center py-8">
-                    <div className="w-16 h-16 rounded-full bg-red-100 dark:bg-red-950 flex items-center justify-center mx-auto mb-4">
-                      <Smartphone className="w-8 h-8 text-red-500" />
-                    </div>
-                    <h2 className="text-2xl font-display font-bold text-foreground mb-2">Payment Failed</h2>
-                    <p className="text-muted-foreground mb-6">Something went wrong. Please try again.</p>
-                    <Button onClick={resetForm} className="bg-green-600 hover:bg-green-700 text-white border-0">Try Again</Button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-3 mb-6">
-                      <div className="w-12 h-12 rounded-xl bg-green-100 dark:bg-green-950 flex items-center justify-center">
-                        <Smartphone className="w-6 h-6 text-green-600" />
-                      </div>
-                      <div>
-                        <h2 className="text-xl font-display font-bold text-foreground">Pay with M-Pesa</h2>
-                        <p className="text-muted-foreground text-sm">You will receive a prompt on your phone</p>
-                      </div>
-                    </div>
-
-                    <form onSubmit={handleMpesaSubmit} className="space-y-5">
-                      <div>
-                        <label className="text-sm font-medium text-foreground mb-1.5 block">Full Name</label>
-                        <Input
-                          value={form.name}
-                          onChange={(e) => setForm({ ...form, name: e.target.value })}
-                          placeholder="John Doe"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-foreground mb-1.5 block">M-Pesa Phone Number *</label>
-                        <Input
-                          value={form.phone}
-                          onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                          placeholder="07XX XXX XXX"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-foreground mb-1.5 block">Amount (KES) *</label>
-                        <Input
-                          type="number"
-                          min="1"
-                          value={form.amount}
-                          onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                          placeholder="e.g. 5000"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="text-sm font-medium text-foreground mb-1.5 block">Payment For</label>
-                        <Select value={form.purpose} onValueChange={(v) => setForm({ ...form, purpose: v })}>
-                          <SelectTrigger><SelectValue placeholder="Select reason for payment" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="Consultation Fee">Consultation Fee</SelectItem>
-                            <SelectItem value="Service Invoice">Service Invoice</SelectItem>
-                            <SelectItem value="Retainer Payment">Retainer Payment</SelectItem>
-                            <SelectItem value="Other">Other</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <Button
-                        type="submit"
-                        size="lg"
-                        disabled={status === "sending"}
-                        className="w-full bg-green-600 hover:bg-green-700 text-white border-0"
-                      >
-                        {status === "sending" ? (
-                          <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Sending...</>
-                        ) : (
-                          <><Smartphone className="w-4 h-4 mr-2" /> Pay Now via M-Pesa</>
-                        )}
-                      </Button>
-                      <div className="flex items-center gap-2 justify-center text-xs text-muted-foreground">
-                        <ShieldCheck size={14} />
-                        Secured by Safaricom M-Pesa
-                      </div>
-                    </form>
-                  </>
-                )}
-              </motion.div>
-            )}
-
-            {/* Bank Transfer Tab */}
-            {activeTab === "bank" && (
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="bg-card rounded-2xl p-8 shadow-card"
-              >
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="w-12 h-12 rounded-xl bg-blue-100 dark:bg-blue-950 flex items-center justify-center">
-                    <Building2 className="w-6 h-6 text-blue-600" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-display font-bold text-foreground">Bank Transfer</h2>
-                    <p className="text-muted-foreground text-sm">Transfer directly to our Equity Bank account</p>
-                  </div>
-                </div>
-
-                {/* Bank Details Cards */}
-                <div className="space-y-3 mb-6">
-                  {[
-                    { label: "Bank Name", value: bankDetails.bank },
-                    { label: "Account Name", value: bankDetails.accountName },
-                    { label: "Account Number", value: bankDetails.accountNumber },
-                    { label: "Branch", value: bankDetails.branch },
-                    { label: "Swift Code", value: bankDetails.swiftCode },
-                  ].map((item) => (
-                    <div
-                      key={item.label}
-                      className="flex items-center justify-between p-4 bg-muted/50 rounded-xl border border-border"
-                    >
-                      <div>
-                        <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide mb-0.5">
-                          {item.label}
-                        </p>
-                        <p className="font-semibold text-foreground">{item.value}</p>
-                      </div>
-                      <button
-                        onClick={() => copyToClipboard(item.value, item.label)}
-                        className={`p-2 rounded-lg transition-colors ${
-                          copied === item.label
-                            ? "bg-green-100 text-green-600 dark:bg-green-950"
-                            : "hover:bg-muted text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        {copied === item.label ? (
-                          <CheckCircle size={16} />
-                        ) : (
-                          <Copy size={16} />
-                        )}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Instructions */}
-                <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-xl p-5 mb-6">
-                  <p className="text-sm font-semibold text-blue-700 dark:text-blue-400 mb-3">
-                    📋 Payment Instructions
-                  </p>
-                  <ol className="space-y-2 text-sm text-blue-700 dark:text-blue-300">
-                    <li className="flex gap-2"><span className="font-bold shrink-0">1.</span> Open your banking app or visit any Equity Bank branch</li>
-                    <li className="flex gap-2"><span className="font-bold shrink-0">2.</span> Transfer your payment to the account details above</li>
-                    <li className="flex gap-2"><span className="font-bold shrink-0">3.</span> Use your name or invoice number as the reference</li>
-                    <li className="flex gap-2"><span className="font-bold shrink-0">4.</span> Send your proof of payment to info@masiraconsultingltd.com</li>
-                    <li className="flex gap-2"><span className="font-bold shrink-0">5.</span> We will confirm receipt within 24 hours</li>
-                  </ol>
-                </div>
-
-                {/* Send Proof of Payment Button */}
-                <a href="mailto:info@masiraconsultingltd.com?subject=Payment%20Proof%20-%20Bank%20Transfer&body=Hello%20Masira%20Consulting%2C%0A%0AI%20have%20made%20a%20bank%20transfer%20payment.%20Please%20find%20attached%20my%20proof%20of%20payment.%0A%0AName%3A%0AAmount%3A%0ADate%3A%0AReference%3A">
-                  <Button size="lg" className="w-full bg-blue-600 hover:bg-blue-700 text-white border-0">
-                    <ArrowRight className="w-4 h-4 mr-2" />
-                    Send Proof of Payment via Email
-                  </Button>
-                </a>
-
-                <div className="flex items-center gap-2 justify-center text-xs text-muted-foreground mt-4">
-                  <ShieldCheck size={14} />
-                  Secured by Equity Bank Kenya
-                </div>
-              </motion.div>
-            )}
-
-            {/* Need Help */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ delay: 0.3 }}
-              className="mt-6 text-center"
-            >
-              <p className="text-muted-foreground text-sm">
-                Need help with your payment?{" "}
-                <a href="tel:+254141482542" className="text-secondary font-medium hover:underline">
-                  Call us: +254 141 482 542
-                </a>
+          <div>
+            <label htmlFor="pay-phone" className="mb-2 block text-sm font-medium">
+              M-Pesa number <span className="text-primary">*</span>
+            </label>
+            <Input
+              id="pay-phone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              required
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              placeholder="07XX XXX XXX"
+              aria-invalid={!!errors.phone}
+              aria-describedby={errors.phone ? "pay-phone-error" : undefined}
+            />
+            {errors.phone && (
+              <p id="pay-phone-error" role="alert" className="mt-2 text-sm text-destructive">
+                {errors.phone}
               </p>
-            </motion.div>
-
+            )}
           </div>
-        </section>
-      </main>
-      <Footer />
+        </div>
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div>
+            <label htmlFor="pay-amount" className="mb-2 block text-sm font-medium">
+              Amount (KES) <span className="text-primary">*</span>
+            </label>
+            <div className="relative">
+              <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm font-medium text-muted-foreground">KES</span>
+              <Input
+                id="pay-amount"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                step={1}
+                required
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                placeholder="5,000"
+                className="pl-14"
+                aria-invalid={!!errors.amount}
+                aria-describedby={errors.amount ? "pay-amount-error" : undefined}
+              />
+            </div>
+            {errors.amount && (
+              <p id="pay-amount-error" role="alert" className="mt-2 text-sm text-destructive">
+                {errors.amount}
+              </p>
+            )}
+          </div>
+          <div>
+            <label htmlFor="pay-purpose" className="mb-2 block text-sm font-medium">
+              Payment for
+            </label>
+            <NativeSelect id="pay-purpose" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value })}>
+              {PURPOSES.map((p) => (
+                <option key={p}>{p}</option>
+              ))}
+            </NativeSelect>
+          </div>
+        </div>
+        <Button type="submit" size="xl" disabled={status.kind === "sending"} className="w-full bg-[#16a34a] text-white hover:bg-[#15803d]">
+          {status.kind === "sending" ? (
+            <>
+              <Loader2 className="animate-spin" /> Sending prompt…
+            </>
+          ) : (
+            <>
+              <Smartphone /> Pay now with M-Pesa
+            </>
+          )}
+        </Button>
+        <p className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <ShieldCheck aria-hidden className="h-3.5 w-3.5" />
+          Processed securely by Safaricom M-Pesa. We never see your PIN.
+        </p>
+      </form>
+    </Panel>
+  );
+}
+
+function StatusView({ icon, title, text, children }: { icon: ReactNode; title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-5 py-8 text-center" aria-live="polite">
+      {icon}
+      <h2 className="text-2xl font-semibold text-foreground">{title}</h2>
+      <p className="max-w-md leading-relaxed text-muted-foreground">{text}</p>
+      {children}
     </div>
   );
-};
+}
 
-export default Payment;
+function BankPanel() {
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copy = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      window.setTimeout(() => setCopied((c) => (c === label ? null : c)), 2000);
+    } catch {
+      toast.error("Couldn't copy — please copy it manually.");
+    }
+  };
+
+  const mailto = `mailto:${SITE.email}?subject=${encodeURIComponent("Payment proof — bank transfer")}&body=${encodeURIComponent(
+    "Hello Masira & CO,\n\nI have made a bank transfer. Please find my proof of payment attached.\n\nName:\nAmount:\nDate:\nReference:\n",
+  )}`;
+
+  return (
+    <Panel>
+      <h2 className="text-2xl font-semibold text-foreground">Bank transfer</h2>
+      <p className="mt-2 text-sm text-muted-foreground">Transfer directly to our Equity Bank account. Tap any detail to copy it.</p>
+
+      <dl className="mt-8 divide-y rounded-2xl border">
+        {bankDetails.map((item) => (
+          <div key={item.label} className="flex items-center justify-between gap-4 px-5 py-4">
+            <div className="min-w-0">
+              <dt className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{item.label}</dt>
+              <dd className="mt-1 truncate font-semibold tabular-nums text-foreground">{item.value}</dd>
+            </div>
+            <button
+              type="button"
+              onClick={() => copy(item.label, item.value)}
+              aria-label={`Copy ${item.label}`}
+              className={cn(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors",
+                copied === item.label ? "bg-success/10 text-success" : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {copied === item.label ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+            </button>
+          </div>
+        ))}
+      </dl>
+      <span aria-live="polite" className="sr-only">
+        {copied ? `${copied} copied` : ""}
+      </span>
+
+      <ol className="mt-8 space-y-3 text-sm text-muted-foreground">
+        {[
+          "Transfer the amount via your banking app or any Equity Bank branch.",
+          "Use your name or invoice number as the payment reference.",
+          `Email your proof of payment to ${SITE.email}.`,
+          "We'll confirm receipt within 24 hours.",
+        ].map((step, i) => (
+          <li key={step} className="flex gap-3">
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-secondary-foreground">
+              {i + 1}
+            </span>
+            {step}
+          </li>
+        ))}
+      </ol>
+
+      <Button asChild size="lg" className="mt-8 w-full">
+        <a href={mailto}>
+          <Mail /> Email proof of payment
+        </a>
+      </Button>
+    </Panel>
+  );
+}

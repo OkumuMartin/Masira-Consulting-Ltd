@@ -1,21 +1,25 @@
 import type { Config } from "tailwindcss";
+import animate from "tailwindcss-animate";
 
 export default {
   darkMode: ["class"],
-  content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
-  prefix: "",
+  content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     container: {
       center: true,
-      padding: "2rem",
-      screens: {
-        "2xl": "1400px",
-      },
+      padding: { DEFAULT: "1.25rem", sm: "1.5rem", lg: "2rem" },
+      screens: { "2xl": "1280px" },
     },
     extend: {
       fontFamily: {
-        sans: ["DM Sans", "system-ui", "sans-serif"],
-        display: ["Playfair Display", "Georgia", "serif"],
+        sans: ["'Geist Variable'", "ui-sans-serif", "system-ui", "-apple-system", "'Segoe UI'", "Roboto", "sans-serif"],
+        display: ["'Geist Variable'", "ui-sans-serif", "system-ui", "-apple-system", "'Segoe UI'", "sans-serif"],
+        serif: ["'Instrument Serif'", "Georgia", "'Times New Roman'", "serif"],
+      },
+      fontSize: {
+        "display-xl": ["clamp(2.6rem, 6.2vw, 5rem)", { lineHeight: "1.02", letterSpacing: "-0.035em" }],
+        "display-lg": ["clamp(2.25rem, 4.6vw, 3.75rem)", { lineHeight: "1.05", letterSpacing: "-0.03em" }],
+        "display-md": ["clamp(1.875rem, 3.4vw, 2.75rem)", { lineHeight: "1.1", letterSpacing: "-0.025em" }],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -51,21 +55,32 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        sidebar: {
-          DEFAULT: "hsl(var(--sidebar-background))",
-          foreground: "hsl(var(--sidebar-foreground))",
-          primary: "hsl(var(--sidebar-primary))",
-          "primary-foreground": "hsl(var(--sidebar-primary-foreground))",
-          accent: "hsl(var(--sidebar-accent))",
-          "accent-foreground": "hsl(var(--sidebar-accent-foreground))",
-          border: "hsl(var(--sidebar-border))",
-          ring: "hsl(var(--sidebar-ring))",
+        /** Brand palette — fixed across light/dark themes. */
+        ink: {
+          DEFAULT: "hsl(var(--ink))",
+          900: "hsl(var(--ink-900))",
+          800: "hsl(var(--ink-800))",
+          700: "hsl(var(--ink-700))",
         },
+        brand: "hsl(var(--brand))",
+        highlight: "hsl(var(--highlight))",
+        success: "hsl(var(--success))",
       },
       borderRadius: {
+        xl: "calc(var(--radius) + 4px)",
+        "2xl": "calc(var(--radius) + 8px)",
+        "3xl": "calc(var(--radius) + 16px)",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+      },
+      boxShadow: {
+        soft: "0 1px 2px hsl(var(--shadow) / 0.04), 0 8px 24px -12px hsl(var(--shadow) / 0.12)",
+        lift: "0 2px 4px hsl(var(--shadow) / 0.04), 0 24px 48px -20px hsl(var(--shadow) / 0.28)",
+        glow: "0 0 0 1px hsl(var(--highlight) / 0.25), 0 12px 40px -12px hsl(var(--highlight) / 0.45)",
+      },
+      transitionTimingFunction: {
+        "out-expo": "cubic-bezier(0.16, 1, 0.3, 1)",
       },
       keyframes: {
         "accordion-down": {
@@ -76,32 +91,43 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
-        "fade-up": {
-          "0%": { opacity: "0", transform: "translateY(30px)" },
-          "100%": { opacity: "1", transform: "translateY(0)" },
+        rise: {
+          from: { opacity: "0", transform: "translateY(14px)" },
+          to: { opacity: "1", transform: "translateY(0)" },
         },
-        "fade-in": {
-          "0%": { opacity: "0" },
-          "100%": { opacity: "1" },
+        /* Transform-only entrance so the LCP headline is painted immediately. */
+        "rise-solid": {
+          from: { transform: "translateY(14px)" },
+          to: { transform: "translateY(0)" },
         },
-        "slide-in-left": {
-          "0%": { opacity: "0", transform: "translateX(-30px)" },
-          "100%": { opacity: "1", transform: "translateX(0)" },
+        "word-in": {
+          from: { opacity: "0", transform: "translateY(0.35em)", filter: "blur(6px)" },
+          to: { opacity: "1", transform: "translateY(0)", filter: "blur(0)" },
         },
-        "count-up": {
-          "0%": { opacity: "0", transform: "scale(0.5)" },
-          "100%": { opacity: "1", transform: "scale(1)" },
+        drift: {
+          "0%, 100%": { transform: "translate3d(0,0,0) scale(1)" },
+          "50%": { transform: "translate3d(2%, -3%, 0) scale(1.06)" },
+        },
+        marquee: {
+          from: { transform: "translateX(0)" },
+          to: { transform: "translateX(-50%)" },
+        },
+        "pulse-ring": {
+          "0%": { boxShadow: "0 0 0 0 hsl(var(--highlight) / 0.55)" },
+          "70%, 100%": { boxShadow: "0 0 0 8px hsl(var(--highlight) / 0)" },
         },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        "fade-up": "fade-up 0.6s ease-out forwards",
-        "fade-in": "fade-in 0.5s ease-out forwards",
-        "slide-in-left": "slide-in-left 0.5s ease-out forwards",
-        "count-up": "count-up 0.4s ease-out forwards",
+        rise: "rise 0.8s cubic-bezier(0.16, 1, 0.3, 1) both",
+        "rise-solid": "rise-solid 0.9s cubic-bezier(0.16, 1, 0.3, 1) both",
+        "word-in": "word-in 0.6s cubic-bezier(0.16, 1, 0.3, 1) both",
+        drift: "drift 18s ease-in-out infinite",
+        marquee: "marquee 40s linear infinite",
+        "pulse-ring": "pulse-ring 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
       },
     },
   },
-  plugins: [require("tailwindcss-animate")],
+  plugins: [animate],
 } satisfies Config;

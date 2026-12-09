@@ -1,29 +1,35 @@
-import Navbar from "@/components/Navbar";
-import Hero from "@/components/Hero";
-import ServiceHighlights from "@/components/ServiceHighlights";
-import WhyChooseUs from "@/components/WhyChooseUs";
-import StatsCounter from "@/components/StatsCounter";
-import Testimonials from "@/components/Testimonials";
-import CTABanner from "@/components/CTABanner";
-import Footer from "@/components/Footer";
-import SEOHead from "@/components/SEOHead";
+import { SEO } from "@/components/SEO";
+import { organizationSchema } from "@/lib/schema";
+import { Hero } from "@/components/home/Hero";
+import { ServicesGrid } from "@/components/home/ServicesGrid";
+import { WhyChooseUs } from "@/components/home/WhyChooseUs";
+import { Stats } from "@/components/home/Stats";
+import { Process } from "@/components/home/Process";
+import { Testimonials } from "@/components/home/Testimonials";
+import { LatestInsights } from "@/components/home/LatestInsights";
+import { CTASection } from "@/components/sections/CTASection";
+import { SITE } from "@/lib/site";
 
-const Index = () => {
-  return (
-    <div className="min-h-screen">
-      <SEOHead />
-      <Navbar />
-      <main>
-        <Hero />
-        <ServiceHighlights />
-        <WhyChooseUs />
-        <StatsCounter />
-        <Testimonials />
-        <CTABanner />
-      </main>
-      <Footer />
-    </div>
-  );
+const websiteSchema = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: SITE.name,
+  url: SITE.url,
+  publisher: { "@id": `${SITE.url}/#organization` },
 };
 
-export default Index;
+export default function Index() {
+  return (
+    <>
+      <SEO path="/" jsonLd={[organizationSchema, websiteSchema]} />
+      <Hero />
+      <ServicesGrid />
+      <WhyChooseUs />
+      <Stats />
+      <Process />
+      <Testimonials />
+      <LatestInsights />
+      <CTASection />
+    </>
+  );
+}

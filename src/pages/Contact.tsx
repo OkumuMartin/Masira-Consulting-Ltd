@@ -1,252 +1,306 @@
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import SEOHead from "@/components/SEOHead";
-import { motion } from "framer-motion";
+import { useEffect, useId, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
+import { ArrowRight, CheckCircle2, Loader2, Mail, MessageCircle, Phone } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { MapPin, Phone, Mail, MessageCircle, CheckCircle } from "lucide-react";
-import { useState } from "react";
-import { useToast } from "@/hooks/use-toast";
-import { z } from "zod";
+import { NativeSelect } from "@/components/ui/native-select";
+import { MapEmbed } from "@/components/MapEmbed";
+import { Reveal } from "@/components/Reveal";
+import { SEO } from "@/components/SEO";
+import { breadcrumbSchema, organizationSchema } from "@/lib/schema";
+import { PageHero } from "@/components/sections/PageHero";
+import { services } from "@/data/services";
+import { SITE, whatsappUrl } from "@/lib/site";
+import { isEmail } from "@/lib/validation";
 
-const contactSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(100),
-  email: z.string().trim().email("Invalid email"),
-  phone: z.string().trim().max(20).optional(),
-  service: z.string().min(1, "Please select a service"),
-  message: z.string().trim().min(1, "Message is required").max(2000),
-});
+type FormState = { name: string; email: string; phone: string; service: string; message: string; company: string };
+type Errors = Partial<Record<keyof FormState, string>>;
 
-const Contact = () => {
-  const { toast } = useToast();
-  const [form, setForm] = useState({ name: "", email: "", phone: "", service: "", message: "" });
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [submitted, setSubmitted] = useState(false);
+const EMPTY: FormState = { name: "", email: "", phone: "", service: "", message: "", company: "" };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+function validate(form: FormState): Errors {
+  const errors: Errors = {};
+  if (!form.name.trim()) errors.name = "Please enter your name.";
+  if (!isEmail(form.email)) errors.email = "Please enter a valid email address.";
+  if (form.phone && form.phone.replace(/\D/g, "").length < 9) errors.phone = "Please enter a valid phone number.";
+  if (!form.service) errors.service = "Please choose a service.";
+  if (form.message.trim().length < 10) errors.message = "Please tell us a little more (at least 10 characters).";
+  return errors;
+}
+
+export default function Contact() {
+  const [params] = useSearchParams();
+  const [form, setForm] = useState<FormState>(EMPTY);
+  const [errors, setErrors] = useState<Errors>({});
+  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+
+  // Pre-select a service when arriving from a "Discuss … needs" button.
+  useEffect(() => {
+    const requested = params.get("service");
+    if (requested && services.some((s) => s.id === requested)) {
+      setForm((f) => (f.service ? f : { ...f, service: requested }));
+    }
+  }, [params]);
+
+  const update = (field: keyof FormState) => (e: { target: { value: string } }) => {
+    setForm((f) => ({ ...f, [field]: e.target.value }));
+    if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const result = contactSchema.safeParse(form);
-    if (!result.success) {
-      const fieldErrors: Record<string, string> = {};
-      result.error.errors.forEach((err) => {
-        if (err.path[0]) fieldErrors[err.path[0] as string] = err.message;
-      });
-      setErrors(fieldErrors);
+    const found = validate(form);
+    setErrors(found);
+    if (Object.keys(found).length) {
+      const first = Object.keys(found)[0];
+      document.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
-    setErrors({});
-    setSubmitting(true);
 
+    setStatus("sending");
     try {
+      const serviceTitle = services.find((s) => s.id === form.service)?.title ?? form.service;
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: form.name,
-          email: form.email,
-          phone: form.phone,
-          service: form.service,
-          message: form.message,
-        }),
+        body: JSON.stringify({ ...form, service: serviceTitle }),
       });
-
-      if (res.ok) {
-        setSubmitted(true);
-        toast({ title: "Message Sent!", description: "We'll get back to you within 24 hours." });
-        setForm({ name: "", email: "", phone: "", service: "", message: "" });
-      } else {
-        toast({ title: "Submission Failed", description: "Please try again or contact us directly.", variant: "destructive" });
-      }
+      if (!res.ok) throw new Error(String(res.status));
+      setStatus("sent");
+      setForm(EMPTY);
+      toast.success("Message sent", { description: "We'll get back to you within 24 hours." });
     } catch {
-      toast({ title: "Network Error", description: "Please check your connection and try again.", variant: "destructive" });
-    } finally {
-      setSubmitting(false);
+      setStatus("idle");
+      toast.error("We couldn't send your message", {
+        description: `Please try again, or email us at ${SITE.email}.`,
+      });
     }
   };
 
-  const update = (field: string, value: string) => {
-    setForm((f) => ({ ...f, [field]: value }));
-    if (errors[field]) setErrors((e) => ({ ...e, [field]: "" }));
-    if (submitted) setSubmitted(false);
-  };
-
   return (
-    <div className="min-h-screen">
-      <SEOHead
+    <>
+      <SEO
         title="Contact Us"
-        description="Contact Masira & CO Consulting Ltd in Nairobi, Kenya for a free consultation on management, HR, accounting, ICT, or marketing services. Call +254 141 482 542."
         path="/contact"
+        description={`Contact Masira & CO Consulting Ltd in Nairobi for a free consultation on management, HR, accounting, ICT or marketing. Call ${SITE.phones[0].display}.`}
+        jsonLd={[
+          organizationSchema,
+          breadcrumbSchema([
+            { name: "Home", path: "/" },
+            { name: "Contact", path: "/contact" },
+          ]),
+        ]}
       />
-      <Navbar />
-      <main>
-        <section className="pt-32 pb-16 bg-gradient-primary">
-          <div className="container">
-            <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="max-w-2xl"
-            >
-              <p className="text-secondary font-medium text-sm uppercase tracking-wide mb-3">Contact Us</p>
-              <h1 className="text-4xl md:text-5xl font-display font-bold text-primary-foreground mb-6">
-                Let's Start a Conversation
-              </h1>
-              <p className="text-primary-foreground/80 text-lg leading-relaxed">
-                Reach out to discuss how we can help your business grow. Your first consultation is free.
-              </p>
-            </motion.div>
-          </div>
-        </section>
+      <PageHero
+        eyebrow="Contact us"
+        breadcrumb={[{ label: "Contact" }]}
+        title={
+          <>
+            Let's start a <span className="serif-accent text-gradient">conversation.</span>
+          </>
+        }
+        description="Tell us where your business is heading and what's in the way. Your first consultation is free — and we reply within 24 hours."
+      />
 
-        <section className="py-24">
-          <div className="container">
-            <div className="grid lg:grid-cols-5 gap-12">
-              {/* Form */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                className="lg:col-span-3"
-              >
-                <div className="bg-card rounded-xl p-8 shadow-card">
-                  {submitted ? (
-                    <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center py-12">
-                      <CheckCircle className="w-16 h-16 text-secondary mx-auto mb-4" />
-                      <h2 className="text-2xl font-display font-bold text-foreground mb-2">Thank You!</h2>
-                      <p className="text-muted-foreground mb-6">We've received your message and will respond within 24 hours.</p>
-                      <Button onClick={() => setSubmitted(false)} variant="outline">Send Another Message</Button>
-                    </motion.div>
-                  ) : (
-                    <>
-                      <h2 className="text-2xl font-display font-bold text-foreground mb-6">Send Us a Message</h2>
-                      <form onSubmit={handleSubmit} className="space-y-5">
-                        <div className="grid sm:grid-cols-2 gap-5">
-                          <div>
-                            <label className="text-sm font-medium text-foreground mb-1.5 block">Full Name *</label>
-                            <Input value={form.name} onChange={(e) => update("name", e.target.value)} placeholder="John Doe" aria-invalid={!!errors.name} />
-                            {errors.name && <p className="text-destructive text-xs mt-1">{errors.name}</p>}
-                          </div>
-                          <div>
-                            <label className="text-sm font-medium text-foreground mb-1.5 block">Email *</label>
-                            <Input value={form.email} onChange={(e) => update("email", e.target.value)} placeholder="john@example.com" type="email" aria-invalid={!!errors.email} />
-                            {errors.email && <p className="text-destructive text-xs mt-1">{errors.email}</p>}
-                          </div>
-                        </div>
-                        <div className="grid sm:grid-cols-2 gap-5">
-                          <div>
-                            <label className="text-sm font-medium text-foreground mb-1.5 block">Phone</label>
-                            <Input value={form.phone} onChange={(e) => update("phone", e.target.value)} placeholder="+254 7XX XXX XXX" />
-                          </div>
-                          <div>
-                            <label className="text-sm font-medium text-foreground mb-1.5 block">Service Needed *</label>
-                            <Select value={form.service} onValueChange={(v) => update("service", v)}>
-                              <SelectTrigger aria-invalid={!!errors.service}><SelectValue placeholder="Select a service" /></SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="management">Management Consulting</SelectItem>
-                                <SelectItem value="hr">HR Solutions</SelectItem>
-                                <SelectItem value="marketing">Sales & Marketing</SelectItem>
-                                <SelectItem value="accounting">Accounting & Bookkeeping</SelectItem>
-                                <SelectItem value="ict">ICT Consultancy</SelectItem>
-                              </SelectContent>
-                            </Select>
-                            {errors.service && <p className="text-destructive text-xs mt-1">{errors.service}</p>}
-                          </div>
-                        </div>
-                        <div>
-                          <label className="text-sm font-medium text-foreground mb-1.5 block">Message *</label>
-                          <Textarea value={form.message} onChange={(e) => update("message", e.target.value)} rows={5} placeholder="Tell us about your project..." aria-invalid={!!errors.message} />
-                          {errors.message && <p className="text-destructive text-xs mt-1">{errors.message}</p>}
-                        </div>
-                        <Button type="submit" size="lg" disabled={submitting} className="w-full bg-gradient-primary border-0 text-primary-foreground hover:opacity-90">
-                          {submitting ? "Sending…" : "Send Message"}
-                        </Button>
-                      </form>
-                    </>
-                  )}
+      <section className="py-20 md:py-28">
+        <div className="container grid gap-10 lg:grid-cols-12 lg:gap-14">
+          {/* Form */}
+          <Reveal className="lg:col-span-7">
+            <div className="surface-card p-6 sm:p-10">
+              {status === "sent" ? (
+                <div className="flex flex-col items-center py-16 text-center" role="status">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-success/10 text-success">
+                    <CheckCircle2 className="h-8 w-8" />
+                  </span>
+                  <h2 className="mt-6 text-2xl font-semibold text-foreground">Thank you — message received</h2>
+                  <p className="mt-3 max-w-sm text-muted-foreground">
+                    A consultant will be in touch within 24 hours. For anything urgent, call or WhatsApp us.
+                  </p>
+                  <Button variant="outline" className="mt-8" onClick={() => setStatus("idle")}>
+                    Send another message
+                  </Button>
                 </div>
-              </motion.div>
+              ) : (
+                <>
+                  <h2 className="text-2xl font-semibold text-foreground">Send us a message</h2>
+                  <p className="mt-2 text-sm text-muted-foreground">Fields marked * are required.</p>
+                  <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-6">
+                    {/* Honeypot: hidden from people, irresistible to spam bots. */}
+                    <div aria-hidden className="absolute -left-[9999px] h-px w-px overflow-hidden">
+                      <label>
+                        Company website
+                        <input tabIndex={-1} autoComplete="off" name="company" value={form.company} onChange={update("company")} />
+                      </label>
+                    </div>
 
-              {/* Info */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: 0.2 }}
-                className="lg:col-span-2 space-y-6"
-              >
-                <div className="bg-card rounded-xl p-6 shadow-card">
-                  <h3 className="font-semibold text-foreground mb-4">Get in Touch</h3>
-                  <ul className="space-y-4">
-                    <li className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                        <MapPin size={18} className="text-secondary" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-foreground text-sm">Office</p>
-                        <p className="text-muted-foreground text-sm">Fedha,Nairobi, Kenya</p>
-                      </div>
-                    </li>
-                    <li className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                        <Phone size={18} className="text-secondary" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-foreground text-sm">Phone</p>
-                        <a href="tel:+254141482542" className="text-muted-foreground text-sm hover:text-secondary transition-colors">+254 141 482 542 (Safaricom)</a>
-                        <br />
-                        <a href="tel:+254751128860" className="text-muted-foreground text-sm hover:text-secondary transition-colors">+254 751 128 860 (Airtel)</a>
-                      </div>
-                    </li>
-                    <li className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                        <Mail size={18} className="text-secondary" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-foreground text-sm">Email</p>
-                        <a href="mailto:masiraconsultingltd@gmail.com" className="text-muted-foreground text-sm hover:text-secondary transition-colors">info@masiraconsultingltd.com</a>
-                      </div>
-                    </li>
-                    <li className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-lg bg-muted flex items-center justify-center shrink-0">
-                        <MessageCircle size={18} className="text-secondary" />
-                      </div>
-                      <div>
-                        <p className="font-medium text-foreground text-sm">WhatsApp</p>
-                        <a
-                          href={`https://wa.me/254141482542?text=${encodeURIComponent("Hi, I'd like to inquire about your consulting services.")}`}
-                          rel="noopener noreferrer"
-                          className="text-muted-foreground text-sm hover:text-secondary transition-colors"
-                        >
-                          Chat with us
-                        </a>
-                      </div>
-                    </li>
-                  </ul>
-                </div>
-
-                <div className="bg-card rounded-xl overflow-hidden shadow-card">
-                  <iframe
-                    title="Office Location"
-                    src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d3988.792!2d36.8716!3d-1.3082!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x182f11a8b1c2a3d5%3A0x1234567890abcdef!2sFedha%2C%20Nairobi%2C%20Kenya!5e0!3m2!1sen!2ske!4v1700000000000"
-                    width="100%"
-                    height="250"
-                    style={{ border: 0 }}
-                    allowFullScreen
-                    loading="lazy"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
-                </div>
-              </motion.div>
+                    <div className="grid gap-6 sm:grid-cols-2">
+                      <Field label="Full name" required error={errors.name}>
+                        {(props) => (
+                          <Input {...props} name="name" autoComplete="name" value={form.name} onChange={update("name")} placeholder="Jane Wanjiku" />
+                        )}
+                      </Field>
+                      <Field label="Email" required error={errors.email}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            name="email"
+                            type="email"
+                            autoComplete="email"
+                            inputMode="email"
+                            value={form.email}
+                            onChange={update("email")}
+                            placeholder="jane@company.co.ke"
+                          />
+                        )}
+                      </Field>
+                    </div>
+                    <div className="grid gap-6 sm:grid-cols-2">
+                      <Field label="Phone" error={errors.phone}>
+                        {(props) => (
+                          <Input
+                            {...props}
+                            name="phone"
+                            type="tel"
+                            autoComplete="tel"
+                            inputMode="tel"
+                            value={form.phone}
+                            onChange={update("phone")}
+                            placeholder="+254 7XX XXX XXX"
+                          />
+                        )}
+                      </Field>
+                      <Field label="Service needed" required error={errors.service}>
+                        {(props) => (
+                          <NativeSelect {...props} name="service" value={form.service} onChange={update("service")}>
+                            <option value="" disabled>
+                              Select a service
+                            </option>
+                            {services.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.title}
+                              </option>
+                            ))}
+                            <option value="other">Something else</option>
+                          </NativeSelect>
+                        )}
+                      </Field>
+                    </div>
+                    <Field label="How can we help?" required error={errors.message}>
+                      {(props) => (
+                        <Textarea
+                          {...props}
+                          name="message"
+                          rows={6}
+                          maxLength={2000}
+                          value={form.message}
+                          onChange={update("message")}
+                          placeholder="A few lines about your business and what you'd like to achieve…"
+                        />
+                      )}
+                    </Field>
+                    <Button type="submit" size="lg" disabled={status === "sending"} className="w-full sm:w-auto">
+                      {status === "sending" ? (
+                        <>
+                          <Loader2 className="animate-spin" /> Sending…
+                        </>
+                      ) : (
+                        <>
+                          Send message <ArrowRight className="transition-transform group-hover/btn:translate-x-1" />
+                        </>
+                      )}
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      We use your details only to respond to your enquiry. See our Privacy Policy in the footer.
+                    </p>
+                  </form>
+                </>
+              )}
             </div>
+          </Reveal>
+
+          {/* Contact details */}
+          <div className="space-y-5 lg:col-span-5">
+            <Reveal delay={100} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+              <ContactCard icon={Phone} title="Call us">
+                {SITE.phones.map((p) => (
+                  <a key={p.tel} href={`tel:${p.tel}`} className="block hover:text-primary">
+                    {p.display} <span className="text-xs text-muted-foreground">({p.label})</span>
+                  </a>
+                ))}
+              </ContactCard>
+              <ContactCard icon={Mail} title="Email us">
+                <a href={`mailto:${SITE.email}`} className="break-all hover:text-primary">
+                  {SITE.email}
+                </a>
+              </ContactCard>
+              <ContactCard icon={MessageCircle} title="WhatsApp" className="sm:col-span-2 lg:col-span-1">
+                <a href={whatsappUrl()} target="_blank" rel="noopener noreferrer" className="hover:text-primary">
+                  Chat with a consultant →
+                </a>
+              </ContactCard>
+            </Reveal>
+            <Reveal delay={180}>
+              <MapEmbed />
+            </Reveal>
           </div>
-        </section>
-      </main>
-      <Footer />
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** Label + control + error message, wired together for screen readers. */
+function Field({
+  label,
+  required,
+  error,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  error?: string;
+  children: (props: { id: string; "aria-invalid": boolean; "aria-describedby"?: string; required?: boolean }) => ReactNode;
+}) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  return (
+    <div>
+      <label htmlFor={id} className="mb-2 block text-sm font-medium text-foreground">
+        {label}
+        {required && <span className="text-primary"> *</span>}
+      </label>
+      {children({ id, "aria-invalid": !!error, "aria-describedby": error ? errorId : undefined, required })}
+      {error && (
+        <p id={errorId} role="alert" className="mt-2 text-sm text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
-};
+}
 
-export default Contact;
+function ContactCard({
+  icon: Icon,
+  title,
+  children,
+  className,
+}: {
+  icon: typeof Phone;
+  title: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`surface-card flex gap-4 p-6 ${className ?? ""}`}>
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
+        <Icon aria-hidden className="h-5 w-5" />
+      </span>
+      <div className="min-w-0 space-y-1 text-[0.95rem] text-foreground">
+        <p className="text-sm font-semibold text-muted-foreground">{title}</p>
+        {children}
+      </div>
+    </div>
+  );
+}

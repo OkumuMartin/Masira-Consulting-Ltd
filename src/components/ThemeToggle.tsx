@@ -1,32 +1,35 @@
 import { Moon, Sun } from "lucide-react";
-import { useTheme } from "@/hooks/useTheme";
-import { motion } from "framer-motion";
+import { cn } from "@/lib/utils";
 
-interface ThemeToggleProps {
-  scrolled?: boolean;
-}
-
-const ThemeToggle = ({ scrolled = true }: ThemeToggleProps) => {
-  const { theme, toggle } = useTheme();
-
-  return (
-    <button
-      onClick={toggle}
-      aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-      className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition-colors ${
-        scrolled ? "text-foreground hover:bg-muted" : "text-primary-foreground hover:bg-primary-foreground/10"
-      }`}
-    >
-      <motion.div
-        key={theme}
-        initial={{ rotate: -90, opacity: 0 }}
-        animate={{ rotate: 0, opacity: 1 }}
-        transition={{ duration: 0.2 }}
-      >
-        {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-      </motion.div>
-    </button>
-  );
+/**
+ * Stateless theme switch: the <html class="dark"> flag (set before first paint
+ * by the inline script in index.html) is the source of truth, and CSS decides
+ * which icon shows — so server-rendered HTML always matches the client.
+ */
+const toggleTheme = () => {
+  const root = document.documentElement;
+  const dark = !root.classList.contains("dark");
+  root.classList.toggle("dark", dark);
+  try {
+    localStorage.setItem("theme", dark ? "dark" : "light");
+  } catch {
+    /* storage may be unavailable (private mode) */
+  }
 };
 
-export default ThemeToggle;
+export function ThemeToggle({ className }: { className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label="Toggle dark mode"
+      className={cn(
+        "relative inline-flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-muted hover:text-foreground",
+        className,
+      )}
+    >
+      <Moon className="h-[18px] w-[18px] transition-transform duration-500 ease-out-expo dark:-rotate-90 dark:scale-0" />
+      <Sun className="absolute h-[18px] w-[18px] rotate-90 scale-0 transition-transform duration-500 ease-out-expo dark:rotate-0 dark:scale-100" />
+    </button>
+  );
+}

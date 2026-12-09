@@ -1,9 +1,13 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Calendar, Download, Inbox, Loader2, Lock, LogOut, Mail, MessageCircle, Phone, Search, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { LogOut, Mail, Users, Phone, Briefcase, Calendar } from "lucide-react";
+import { SEO } from "@/components/SEO";
+import { Logo } from "@/components/Logo";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { cn } from "@/lib/utils";
 
-interface Contact {
+interface ContactSubmission {
   id: string;
   name: string;
   email: string;
@@ -20,35 +24,47 @@ interface Subscriber {
   is_active: boolean;
 }
 
-const Admin = () => {
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleString("en-KE", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+
+function downloadCsv(filename: string, rows: Record<string, unknown>[]) {
+  if (!rows.length) return;
+  const headers = Object.keys(rows[0]);
+  const escape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [headers.join(","), ...rows.map((r) => headers.map((h) => escape(r[h])).join(","))].join("\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function Admin() {
   const [password, setPassword] = useState("");
   const [authenticated, setAuthenticated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [contacts, setContacts] = useState<ContactSubmission[]>([]);
   const [subscribers, setSubscribers] = useState<Subscriber[]>([]);
-  const [activeTab, setActiveTab] = useState<"contacts" | "subscribers">("contacts");
+  const [tab, setTab] = useState<"contacts" | "subscribers">("contacts");
+  const [query, setQuery] = useState("");
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const login = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError("");
-
     try {
       const res = await fetch("/api/admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
-
-      const data = await res.json();
-
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
-        setContacts(data.contacts);
-        setSubscribers(data.subscribers);
+        setContacts(data.contacts ?? []);
+        setSubscribers(data.subscribers ?? []);
         setAuthenticated(true);
       } else {
-        setError("Incorrect password. Please try again.");
+        setError(res.status === 429 ? "Too many attempts. Please wait a minute and try again." : "Incorrect password. Please try again.");
       }
     } catch {
       setError("Network error. Please try again.");
@@ -57,234 +73,248 @@ const Admin = () => {
     }
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString("en-KE", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
+  const q = query.trim().toLowerCase();
+  const filteredContacts = useMemo(
+    () => contacts.filter((c) => !q || [c.name, c.email, c.phone, c.service, c.message].some((v) => v?.toLowerCase().includes(q))),
+    [contacts, q],
+  );
+  const filteredSubscribers = useMemo(() => subscribers.filter((s) => !q || s.email.toLowerCase().includes(q)), [subscribers, q]);
 
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-gradient-primary flex items-center justify-center p-4">
-        <div className="bg-card rounded-2xl shadow-xl p-8 w-full max-w-md">
-          <div className="text-center mb-8">
-            <div className="w-16 h-16 bg-secondary/10 rounded-full flex items-center justify-center mx-auto mb-4">
-              <LogOut className="w-8 h-8 text-secondary rotate-180" />
-            </div>
-            <h1 className="text-2xl font-bold text-foreground">Admin Dashboard</h1>
-            <p className="text-muted-foreground text-sm mt-1">Masira Consulting Ltd</p>
+      <div className="ink-section flex min-h-screen items-center justify-center p-4">
+        <SEO title="Admin" path="/admin" noindex />
+        <div aria-hidden className="grid-lines absolute inset-0 -z-10" />
+        <div aria-hidden className="absolute -z-10 h-96 w-96 glow-highlight" />
+        <main className="w-full max-w-md rounded-3xl border border-white/10 bg-card p-8 text-foreground shadow-2xl sm:p-10">
+          <div className="flex flex-col items-center text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary text-primary">
+              <Lock className="h-6 w-6" />
+            </span>
+            <h1 className="mt-6 text-2xl font-semibold">Admin dashboard</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Masira &amp; CO Consulting Ltd</p>
           </div>
-
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={login} className="mt-8 space-y-4">
             <div>
-              <label className="text-sm font-medium text-foreground mb-1.5 block">
-                Admin Password
+              <label htmlFor="admin-password" className="mb-2 block text-sm font-medium">
+                Password
               </label>
               <Input
+                id="admin-password"
                 type="password"
+                autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
                 required
+                aria-invalid={!!error}
+                aria-describedby={error ? "admin-error" : undefined}
               />
             </div>
             {error && (
-              <p className="text-destructive text-sm text-center">{error}</p>
+              <p id="admin-error" role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
             )}
-            <Button
-              type="submit"
-              disabled={loading}
-              className="w-full bg-gradient-primary border-0 text-primary-foreground hover:opacity-90"
-            >
-              {loading ? "Verifying..." : "Login"}
+            <Button type="submit" size="lg" disabled={loading} className="w-full">
+              {loading ? <Loader2 className="animate-spin" /> : null}
+              {loading ? "Verifying…" : "Sign in"}
             </Button>
           </form>
-        </div>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <div className="bg-gradient-primary py-6 px-8 flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-primary-foreground">Admin Dashboard</h1>
-          <p className="text-primary-foreground/70 text-sm">Masira Consulting Ltd</p>
-        </div>
-        <Button
-          onClick={() => { setAuthenticated(false); setPassword(""); }}
-          variant="outline"
-          className="text-primary-foreground border-primary-foreground/30 hover:bg-primary-foreground/10"
-        >
-          <LogOut className="w-4 h-4 mr-2" /> Logout
-        </Button>
-      </div>
-
-      {/* Stats */}
-      <div className="container py-8">
-        <div className="grid grid-cols-2 gap-4 mb-8">
-          <div className="bg-card rounded-xl p-6 shadow-card">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 bg-secondary/10 rounded-lg flex items-center justify-center">
-                <Mail className="w-6 h-6 text-secondary" />
-              </div>
-              <div>
-                <p className="text-3xl font-bold text-foreground">{contacts.length}</p>
-                <p className="text-muted-foreground text-sm">Total Inquiries</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-card rounded-xl p-6 shadow-card">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 bg-secondary/10 rounded-lg flex items-center justify-center">
-                <Users className="w-6 h-6 text-secondary" />
-              </div>
-              <div>
-                <p className="text-3xl font-bold text-foreground">{subscribers.length}</p>
-                <p className="text-muted-foreground text-sm">Subscribers</p>
-              </div>
-            </div>
+    <div className="min-h-screen bg-muted/40">
+      <SEO title="Admin" path="/admin" noindex />
+      <header className="sticky top-0 z-30 border-b bg-background/85 backdrop-blur-xl">
+        <div className="container flex h-16 items-center justify-between">
+          <Logo />
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setAuthenticated(false);
+                setPassword("");
+                setContacts([]);
+                setSubscribers([]);
+              }}
+            >
+              <LogOut /> Sign out
+            </Button>
           </div>
         </div>
+      </header>
 
-        {/* Tabs */}
-        <div className="flex gap-2 mb-6">
-          <button
-            onClick={() => setActiveTab("contacts")}
-            className={`px-6 py-2 rounded-full text-sm font-medium transition-colors ${
-              activeTab === "contacts"
-                ? "bg-secondary text-secondary-foreground"
-                : "bg-muted text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Contact Inquiries ({contacts.length})
-          </button>
-          <button
-            onClick={() => setActiveTab("subscribers")}
-            className={`px-6 py-2 rounded-full text-sm font-medium transition-colors ${
-              activeTab === "subscribers"
-                ? "bg-secondary text-secondary-foreground"
-                : "bg-muted text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            Newsletter Subscribers ({subscribers.length})
-          </button>
+      <main className="container py-10">
+        <h1 className="text-3xl font-semibold">Dashboard</h1>
+
+        <div className="mt-8 grid gap-4 sm:grid-cols-2">
+          <StatCard icon={Inbox} value={contacts.length} label="Enquiries" />
+          <StatCard icon={Users} value={subscribers.filter((s) => s.is_active).length} label="Active subscribers" />
         </div>
 
-        {/* Contacts Table */}
-        {activeTab === "contacts" && (
-          <div className="space-y-4">
-            {contacts.length === 0 ? (
-              <div className="text-center py-16 text-muted-foreground">
-                No inquiries yet. They will appear here when clients contact you.
-              </div>
+        <div className="mt-10 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div role="tablist" className="inline-flex rounded-full border bg-card p-1">
+            {(
+              [
+                ["contacts", `Enquiries (${contacts.length})`],
+                ["subscribers", `Subscribers (${subscribers.length})`],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={cn(
+                  "rounded-full px-5 py-2 text-sm font-medium transition-colors",
+                  tab === key ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <div className="relative flex-1 md:w-72">
+              <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input aria-label="Search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search…" className="h-10 rounded-full pl-10" />
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-10"
+              onClick={() =>
+                tab === "contacts"
+                  ? downloadCsv("enquiries.csv", filteredContacts as unknown as Record<string, unknown>[])
+                  : downloadCsv("subscribers.csv", filteredSubscribers as unknown as Record<string, unknown>[])
+              }
+            >
+              <Download /> CSV
+            </Button>
+          </div>
+        </div>
+
+        <div className="mt-6">
+          {tab === "contacts" ? (
+            filteredContacts.length === 0 ? (
+              <Empty text={q ? "No enquiries match your search." : "No enquiries yet. They'll appear here when clients get in touch."} />
             ) : (
-              contacts.map((contact) => (
-                <div key={contact.id} className="bg-card rounded-xl p-6 shadow-card">
-                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-                    <div className="flex-1">
-                      <div className="flex items-center gap-2 mb-3">
-                        <h3 className="font-semibold text-foreground text-lg">{contact.name}</h3>
-                        <span className="text-xs px-2.5 py-0.5 rounded-full bg-secondary/10 text-secondary font-medium">
-                          {contact.service || "General"}
-                        </span>
-                      </div>
-                      <div className="grid sm:grid-cols-3 gap-2 mb-4">
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Mail className="w-4 h-4 shrink-0" />
-                          <a href={`mailto:${contact.email}`} className="hover:text-secondary transition-colors truncate">
-                            {contact.email}
+              <ul className="space-y-4">
+                {filteredContacts.map((c) => (
+                  <li key={c.id} className="surface-card p-6">
+                    <div className="flex flex-col gap-6 lg:flex-row lg:justify-between">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <h2 className="text-lg font-semibold">{c.name}</h2>
+                          <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-medium text-secondary-foreground">
+                            {c.service || "General"}
+                          </span>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+                          <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1.5 hover:text-primary">
+                            <Mail className="h-4 w-4" /> {c.email}
                           </a>
+                          {c.phone && (
+                            <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1.5 hover:text-primary">
+                              <Phone className="h-4 w-4" /> {c.phone}
+                            </a>
+                          )}
+                          <span className="inline-flex items-center gap-1.5">
+                            <Calendar className="h-4 w-4" /> {formatDate(c.created_at)}
+                          </span>
                         </div>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Phone className="w-4 h-4 shrink-0" />
-                          <a href={`tel:${contact.phone}`} className="hover:text-secondary transition-colors">
-                            {contact.phone || "Not provided"}
-                          </a>
-                        </div>
-                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                          <Calendar className="w-4 h-4 shrink-0" />
-                          {formatDate(contact.created_at)}
-                        </div>
+                        <p className="mt-4 whitespace-pre-line rounded-xl bg-muted/70 p-4 text-sm leading-relaxed">{c.message}</p>
                       </div>
-                      <div className="bg-muted rounded-lg p-4">
-                        <div className="flex items-center gap-2 mb-2">
-                          <Briefcase className="w-4 h-4 text-muted-foreground" />
-                          <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Message</span>
-                        </div>
-                        <p className="text-foreground text-sm leading-relaxed">{contact.message}</p>
+                      <div className="flex shrink-0 gap-2 lg:flex-col">
+                        <Button asChild size="sm">
+                          <a href={`mailto:${c.email}?subject=${encodeURIComponent("Re: your enquiry to Masira & CO")}`}>
+                            <Mail /> Reply
+                          </a>
+                        </Button>
+                        {c.phone && (
+                          <Button asChild size="sm" variant="outline">
+                            <a
+                              href={`https://wa.me/${c.phone.replace(/\D/g, "").replace(/^0/, "254")}?text=${encodeURIComponent(
+                                `Hi ${c.name}, thank you for contacting Masira & CO Consulting!`,
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <MessageCircle /> WhatsApp
+                            </a>
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <div className="flex gap-2 sm:flex-col">
-                      <a href={`mailto:${contact.email}`}>
-                        <Button size="sm" className="bg-gradient-primary border-0 text-primary-foreground hover:opacity-90 w-full">
-                          Reply
-                        </Button>
-                      </a>
-                      <a href={`https://wa.me/${contact.phone?.replace(/\D/g, "")}?text=${encodeURIComponent(`Hi ${contact.name}, thank you for contacting Masira Consulting!`)}`} target="_blank" rel="noopener noreferrer">
-                        <Button size="sm" variant="outline" className="w-full">
-                          WhatsApp
-                        </Button>
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {/* Subscribers Table */}
-        {activeTab === "subscribers" && (
-          <div className="bg-card rounded-xl shadow-card overflow-hidden">
-            {subscribers.length === 0 ? (
-              <div className="text-center py-16 text-muted-foreground">
-                No subscribers yet.
-              </div>
-            ) : (
-              <table className="w-full">
-                <thead className="bg-muted">
+                  </li>
+                ))}
+              </ul>
+            )
+          ) : filteredSubscribers.length === 0 ? (
+            <Empty text={q ? "No subscribers match your search." : "No subscribers yet."} />
+          ) : (
+            <div className="surface-card overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="border-b bg-muted/60 text-left text-muted-foreground">
                   <tr>
-                    <th className="text-left p-4 text-sm font-medium text-muted-foreground">#</th>
-                    <th className="text-left p-4 text-sm font-medium text-muted-foreground">Email</th>
-                    <th className="text-left p-4 text-sm font-medium text-muted-foreground">Subscribed On</th>
-                    <th className="text-left p-4 text-sm font-medium text-muted-foreground">Status</th>
+                    <th className="p-4 font-medium">#</th>
+                    <th className="p-4 font-medium">Email</th>
+                    <th className="p-4 font-medium">Subscribed</th>
+                    <th className="p-4 font-medium">Status</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {subscribers.map((sub, index) => (
-                    <tr key={sub.id} className="border-t border-border hover:bg-muted/50 transition-colors">
-                      <td className="p-4 text-sm text-muted-foreground">{index + 1}</td>
+                <tbody className="divide-y">
+                  {filteredSubscribers.map((s, i) => (
+                    <tr key={s.id} className="hover:bg-muted/40">
+                      <td className="p-4 tabular-nums text-muted-foreground">{i + 1}</td>
                       <td className="p-4">
-                        <a href={`mailto:${sub.email}`} className="text-sm text-foreground hover:text-secondary transition-colors">
-                          {sub.email}
+                        <a href={`mailto:${s.email}`} className="hover:text-primary">
+                          {s.email}
                         </a>
                       </td>
-                      <td className="p-4 text-sm text-muted-foreground">{formatDate(sub.subscribed_at)}</td>
+                      <td className="p-4 text-muted-foreground">{formatDate(s.subscribed_at)}</td>
                       <td className="p-4">
-                        <span className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
-                          sub.is_active
-                            ? "bg-green-100 text-green-700"
-                            : "bg-red-100 text-red-700"
-                        }`}>
-                          {sub.is_active ? "Active" : "Inactive"}
+                        <span
+                          className={cn(
+                            "rounded-full px-2.5 py-0.5 text-xs font-medium",
+                            s.is_active ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive",
+                          )}
+                        >
+                          {s.is_active ? "Active" : "Inactive"}
                         </span>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function StatCard({ icon: Icon, value, label }: { icon: typeof Inbox; value: number; label: string }) {
+  return (
+    <div className="surface-card flex items-center gap-4 p-6">
+      <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary text-primary">
+        <Icon className="h-6 w-6" />
+      </span>
+      <div>
+        <p className="text-3xl font-semibold tabular-nums">{value}</p>
+        <p className="text-sm text-muted-foreground">{label}</p>
       </div>
     </div>
   );
-};
+}
 
-export default Admin;
+function Empty({ text }: { text: string }) {
+  return <div className="rounded-3xl border border-dashed bg-card py-20 text-center text-muted-foreground">{text}</div>;
+}

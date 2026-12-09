@@ -1,298 +1,232 @@
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import CTABanner from "@/components/CTABanner";
-import SEOHead from "@/components/SEOHead";
-import { motion } from "framer-motion";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowRight, Check, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useState } from "react";
-import {
-  Briefcase, Users, ShieldCheck, DollarSign, GraduationCap, Handshake,
-  BarChart3, Megaphone, Palette, BookOpen, Calculator, FileText,
-  Monitor, Server, Lock, Rocket, ArrowRight, CheckCircle, Phone
-} from "lucide-react";
+import { Reveal } from "@/components/Reveal";
+import { SEO } from "@/components/SEO";
+import { breadcrumbSchema } from "@/lib/schema";
+import { PageHero } from "@/components/sections/PageHero";
+import { SectionHeading } from "@/components/sections/SectionHeading";
+import { CTASection } from "@/components/sections/CTASection";
+import { services } from "@/data/services";
+import { SITE, absoluteUrl } from "@/lib/site";
+import { cn } from "@/lib/utils";
 
-const serviceCategories = [
+const faqs = [
   {
-    id: "management",
-    title: "General Management Consulting",
-    desc: "Strategic guidance to optimize performance and drive sustainable growth.",
-    icon: Briefcase,
-    color: "from-blue-500 to-blue-600",
-    lightColor: "bg-blue-50 dark:bg-blue-950",
-    textColor: "text-blue-600 dark:text-blue-400",
-    benefits: ["Improved decision making", "Increased profitability", "Streamlined operations"],
-    items: [
-      { icon: Briefcase, title: "Strategy Development", desc: "Craft actionable roadmaps aligned with your business vision and market dynamics." },
-      { icon: BarChart3, title: "Process Improvement", desc: "Streamline workflows, reduce waste, and enhance operational efficiency." },
-      { icon: Rocket, title: "Performance Optimization", desc: "Data-driven insights to maximize profitability and organizational effectiveness." },
-    ],
+    q: "Is the first consultation really free?",
+    a: "Yes. Your initial consultation is free and carries no obligation. We use it to understand your goals and recommend the right next step.",
   },
   {
-    id: "hr",
-    title: "Human Resource Solutions",
-    desc: "End-to-end HR services to build, manage, and develop your workforce.",
-    icon: Users,
-    color: "from-purple-500 to-purple-600",
-    lightColor: "bg-purple-50 dark:bg-purple-950",
-    textColor: "text-purple-600 dark:text-purple-400",
-    benefits: ["Reduced HR overhead", "Better talent retention", "Full compliance"],
-    items: [
-      { icon: Users, title: "HR Outsourcing", desc: "Complete HR function management so you can focus on your core business." },
-      { icon: Handshake, title: "Recruitment & Talent", desc: "Find and attract the right talent with our proven acquisition strategies." },
-      { icon: ShieldCheck, title: "Occupational Safety & Health", desc: "Ensure compliance with OSH regulations and create safer workplaces." },
-      { icon: DollarSign, title: "Payroll Management", desc: "Accurate, timely payroll processing with full regulatory compliance." },
-      { icon: GraduationCap, title: "Training & Development", desc: "Upskill your team with customized programs aligned to business goals." },
-      { icon: Handshake, title: "Labour Relations", desc: "Navigate complex labour laws and maintain productive employee relations." },
-    ],
+    q: "Do you work with small businesses and startups?",
+    a: "Absolutely. We serve SMEs, startups and established corporates, and scale every engagement to the size and budget of the business.",
   },
   {
-    id: "marketing",
-    title: "Sales & Marketing Solutions",
-    desc: "Drive revenue growth through strategic marketing and brand development.",
-    icon: Megaphone,
-    color: "from-orange-500 to-orange-600",
-    lightColor: "bg-orange-50 dark:bg-orange-950",
-    textColor: "text-orange-600 dark:text-orange-400",
-    benefits: ["Increased brand visibility", "Higher lead generation", "Better ROI"],
-    items: [
-      { icon: BarChart3, title: "Market Research", desc: "Deep market analysis to identify opportunities and understand your customers." },
-      { icon: Megaphone, title: "Digital Marketing", desc: "Multi-channel campaigns that increase visibility and generate leads." },
-      { icon: Palette, title: "Branding & Growth", desc: "Build a compelling brand identity that resonates and drives loyalty." },
-    ],
+    q: "Which areas do you serve?",
+    a: "We are headquartered in Fedha, Nairobi and work with clients across Kenya and the wider East African region, both on-site and remotely.",
   },
   {
-    id: "accounting",
-    title: "Accounting & Bookkeeping",
-    desc: "Comprehensive financial management to keep your business healthy.",
-    icon: BookOpen,
-    color: "from-green-500 to-green-600",
-    lightColor: "bg-green-50 dark:bg-green-950",
-    textColor: "text-green-600 dark:text-green-400",
-    benefits: ["KRA compliance", "Clear financial visibility", "Tax optimization"],
-    items: [
-      { icon: BookOpen, title: "Financial Records", desc: "Accurate bookkeeping and record management you can rely on." },
-      { icon: Calculator, title: "Tax Preparation", desc: "Expert tax planning and preparation to minimize liability." },
-      { icon: FileText, title: "Financial Reporting", desc: "Clear, actionable financial reports for informed decision-making." },
-    ],
+    q: "Can I combine several services?",
+    a: "Yes — that is where we add the most value. A single team can, for example, set up your payroll, keep your books KRA-compliant and modernise your IT.",
   },
   {
-    id: "ict",
-    title: "ICT Consultancy",
-    desc: "Modernize your technology landscape for competitive advantage.",
-    icon: Monitor,
-    color: "from-teal-500 to-teal-600",
-    lightColor: "bg-teal-50 dark:bg-teal-950",
-    textColor: "text-teal-600 dark:text-teal-400",
-    benefits: ["Modern infrastructure", "Enhanced security", "Digital readiness"],
-    items: [
-      { icon: Server, title: "IT Infrastructure", desc: "Design and implement robust, scalable technology foundations." },
-      { icon: Monitor, title: "System Integration", desc: "Seamlessly connect your systems for unified data flow and efficiency." },
-      { icon: Lock, title: "Cybersecurity Advisory", desc: "Protect your assets with comprehensive security frameworks and audits." },
-      { icon: Rocket, title: "Digital Transformation", desc: "Leverage emerging technologies to reimagine your business processes." },
-    ],
+    q: "How do I pay for services?",
+    a: "You can pay securely online via M-Pesa or by bank transfer to our Equity Bank account from our payments page.",
   },
 ];
 
-const Services = () => {
-  const [activeCategory, setActiveCategory] = useState("management");
+/** Highlights the sub-nav chip for whichever service section is on screen. */
+function useActiveSection(ids: string[]) {
+  const [active, setActive] = useState(ids[0]);
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) if (e.isIntersecting) setActive(e.target.id);
+      },
+      { rootMargin: "-40% 0px -55% 0px" },
+    );
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+    return () => io.disconnect();
+  }, [ids]);
+  return active;
+}
+
+const serviceIds = services.map((s) => s.id);
+
+export default function Services() {
+  const active = useActiveSection(serviceIds);
 
   return (
-    <div className="min-h-screen">
-      <SEOHead
+    <>
+      <SEO
         title="Services"
-        description="Explore Masira & CO Consulting Ltd's professional services: management consulting, HR solutions, sales & marketing, accounting, and ICT consultancy for businesses in Nairobi, Kenya and East Africa."
         path="/services"
+        description="Management consulting, HR solutions, sales & marketing, accounting, ICT consultancy and training for businesses in Nairobi, Kenya and East Africa."
+        jsonLd={[
+          breadcrumbSchema([
+            { name: "Home", path: "/" },
+            { name: "Services", path: "/services" },
+          ]),
+          {
+            "@context": "https://schema.org",
+            "@type": "ItemList",
+            itemListElement: services.map((s, i) => ({
+              "@type": "ListItem",
+              position: i + 1,
+              item: {
+                "@type": "Service",
+                name: s.title,
+                description: s.description,
+                url: absoluteUrl(`/services#${s.id}`),
+                provider: { "@id": `${SITE.url}/#organization` },
+                areaServed: "KE",
+              },
+            })),
+          },
+          {
+            "@context": "https://schema.org",
+            "@type": "FAQPage",
+            mainEntity: faqs.map((f) => ({
+              "@type": "Question",
+              name: f.q,
+              acceptedAnswer: { "@type": "Answer", text: f.a },
+            })),
+          },
+        ]}
       />
-      <Navbar />
-      <main>
-        {/* Hero Section */}
-        <section className="pt-32 pb-16 bg-gradient-primary">
-          <div className="container">
-            <motion.div
-              initial={{ opacity: 0, y: 30 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.6 }}
-              className="max-w-3xl"
-            >
-              <div className="inline-flex items-center gap-2 bg-secondary/20 border border-secondary/30 rounded-full px-4 py-1.5 mb-6">
-                <div className="w-2 h-2 rounded-full bg-secondary animate-pulse" />
-                <span className="text-secondary text-sm font-medium">Our Services</span>
-              </div>
-              <h1 className="text-4xl md:text-5xl font-display font-bold text-primary-foreground mb-6">
-                Integrated Solutions for
-                <br />
-                <span className="text-secondary">Every Business Need</span>
-              </h1>
-              <p className="text-primary-foreground/80 text-lg leading-relaxed mb-8">
-                From strategy to execution, our comprehensive service portfolio
-                covers every aspect of business growth and operational excellence.
-              </p>
-              <div className="flex flex-wrap gap-3">
-                {serviceCategories.map((cat) => (
-                  <a
-                    key={cat.id}
-                    href={`#${cat.id}`}
-                    onClick={() => setActiveCategory(cat.id)}
-                    className="flex items-center gap-2 bg-primary-foreground/10 border border-primary-foreground/20 rounded-full px-4 py-1.5 hover:bg-primary-foreground/20 transition-colors"
-                  >
-                    <cat.icon size={14} className="text-secondary" />
-                    <span className="text-primary-foreground/90 text-sm">{cat.title.split(" ")[0]}</span>
-                  </a>
-                ))}
-              </div>
-            </motion.div>
-          </div>
-        </section>
+      <PageHero
+        eyebrow="Our services"
+        breadcrumb={[{ label: "Services" }]}
+        title={
+          <>
+            Integrated solutions for <span className="serif-accent text-gradient">every business need.</span>
+          </>
+        }
+        description="From strategy to execution, our six practices cover every aspect of growth and operational excellence — individually or as one joined-up team."
+      />
 
-        {/* Sticky Navigation */}
-        <div className="sticky top-16 z-30 bg-background/95 backdrop-blur-sm border-b border-border">
-          <div className="container">
-            <div className="flex gap-1 overflow-x-auto py-3 scrollbar-hide">
-              {serviceCategories.map((cat) => (
+      {/* Sticky sub-navigation */}
+      <nav
+        aria-label="Service categories"
+        className="sticky top-16 z-30 border-b bg-background/85 backdrop-blur-xl backdrop-saturate-150 md:top-[72px]"
+      >
+        <div className="container">
+          <ul className="scrollbar-hide -mx-1 flex gap-1 overflow-x-auto py-3">
+            {services.map((s) => (
+              <li key={s.id}>
                 <a
-                  key={cat.id}
-                  href={`#${cat.id}`}
-                  onClick={() => setActiveCategory(cat.id)}
-                  className={`flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-all ${
-                    activeCategory === cat.id
-                      ? "bg-secondary text-secondary-foreground"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                  }`}
+                  href={`#${s.id}`}
+                  aria-current={active === s.id ? "true" : undefined}
+                  className={cn(
+                    "inline-flex items-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-colors",
+                    active === s.id
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
                 >
-                  <cat.icon size={14} />
-                  {cat.title.split(" ")[0]}
+                  <s.icon aria-hidden className="h-4 w-4" />
+                  {s.label}
                 </a>
-              ))}
-            </div>
-          </div>
+              </li>
+            ))}
+          </ul>
         </div>
+      </nav>
 
-        {/* Service Sections */}
-        {serviceCategories.map((cat, ci) => (
-          <section
-            key={cat.id}
-            id={cat.id}
-            className={`py-24 ${ci % 2 === 1 ? "bg-gradient-surface" : ""}`}
-          >
-            <div className="container">
-              {/* Section Header */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5 }}
-                className="grid md:grid-cols-2 gap-8 mb-12 items-center"
-              >
-                <div>
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${cat.color} flex items-center justify-center shadow-lg`}>
-                      <cat.icon className="w-7 h-7 text-white" />
-                    </div>
-                    <div>
-                      <p className={`text-xs font-medium uppercase tracking-widest ${cat.textColor}`}>
-                        Service {String(ci + 1).padStart(2, "0")}
-                      </p>
-                      <h2 className="text-2xl md:text-3xl font-display font-bold text-foreground">
-                        {cat.title}
-                      </h2>
-                    </div>
-                  </div>
-                  <p className="text-muted-foreground text-lg leading-relaxed">{cat.desc}</p>
-                </div>
-
-                {/* Benefits */}
-                <div className={`${cat.lightColor} rounded-2xl p-6`}>
-                  <p className="text-sm font-semibold text-foreground mb-4 uppercase tracking-wide">
-                    Key Benefits
-                  </p>
-                  <div className="space-y-3">
-                    {cat.benefits.map((benefit) => (
-                      <div key={benefit} className="flex items-center gap-3">
-                        <div className={`w-6 h-6 rounded-full bg-gradient-to-br ${cat.color} flex items-center justify-center shrink-0`}>
-                          <CheckCircle size={12} className="text-white" />
-                        </div>
-                        <span className="text-foreground text-sm font-medium">{benefit}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <Link to="/contact" className="mt-6 block">
-                    <Button className={`w-full bg-gradient-to-r ${cat.color} border-0 text-white hover:opacity-90`}>
-                      Get Started
-                      <ArrowRight size={14} className="ml-2" />
-                    </Button>
-                  </Link>
-                </div>
-              </motion.div>
-
-              {/* Service Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {cat.items.map((item, i) => (
-                  <motion.div
-                    key={item.title}
-                    initial={{ opacity: 0, y: 30 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 0.4, delay: i * 0.08 }}
-                    className="group bg-card rounded-2xl p-6 shadow-card hover:shadow-elevated transition-all hover:-translate-y-2 border border-border hover:border-secondary/30"
-                  >
-                    <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${cat.color} flex items-center justify-center mb-5 group-hover:scale-110 transition-transform shadow-md`}>
-                      <item.icon className="w-6 h-6 text-white" />
-                    </div>
-                    <h3 className="font-semibold text-foreground mb-2 text-lg">{item.title}</h3>
-                    <p className="text-muted-foreground text-sm leading-relaxed mb-5">{item.desc}</p>
-                    <Link
-                      to="/contact"
-                      className={`inline-flex items-center gap-1.5 text-sm font-medium ${cat.textColor} hover:gap-3 transition-all`}
-                    >
-                      Request Service
-                      <ArrowRight size={14} />
-                    </Link>
-                  </motion.div>
-                ))}
+      {services.map((service, si) => (
+        <section
+          key={service.id}
+          id={service.id}
+          aria-labelledby={`${service.id}-title`}
+          className={cn("scroll-mt-32 py-20 md:py-28", si % 2 === 1 && "bg-muted/50")}
+        >
+          <div className="container grid gap-12 lg:grid-cols-12 lg:gap-16">
+            <Reveal className="lg:sticky lg:top-40 lg:col-span-5 lg:self-start">
+              <div className="flex items-center gap-4">
+                <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-soft">
+                  <service.icon aria-hidden className="h-6 w-6" />
+                </span>
+                <span className="text-sm font-medium tabular-nums text-muted-foreground">
+                  {String(si + 1).padStart(2, "0")} / {String(services.length).padStart(2, "0")}
+                </span>
               </div>
-            </div>
-          </section>
-        ))}
-
-        {/* Why Choose Us Banner */}
-        <section className="py-20 bg-gradient-primary">
-          <div className="container">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              className="text-center max-w-3xl mx-auto"
-            >
-              <h2 className="text-3xl md:text-4xl font-display font-bold text-primary-foreground mb-4">
-                Ready to Transform Your Business?
+              <h2 id={`${service.id}-title`} className="mt-8 text-display-md font-semibold text-foreground">
+                {service.title}
               </h2>
-              <p className="text-primary-foreground/80 text-lg mb-8">
-                Get a free consultation with our experts today. No commitment required.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-4 justify-center">
-                <Link to="/contact">
-                  <Button size="lg" className="bg-secondary text-secondary-foreground hover:bg-secondary/90 px-8">
-                    Get Free Consultation
-                    <ArrowRight size={16} className="ml-2" />
-                  </Button>
+              <p className="mt-5 text-lg leading-relaxed text-muted-foreground">{service.description}</p>
+              <ul className="mt-8 space-y-3">
+                {service.benefits.map((b) => (
+                  <li key={b} className="flex items-center gap-3 font-medium text-foreground">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-secondary text-primary">
+                      <Check aria-hidden className="h-3.5 w-3.5" />
+                    </span>
+                    {b}
+                  </li>
+                ))}
+              </ul>
+              <Button asChild className="mt-10">
+                <Link to={`/contact?service=${service.id}`}>
+                  Discuss {service.label.toLowerCase()} needs
+                  <ArrowRight className="transition-transform group-hover/btn:translate-x-1" />
                 </Link>
-                <a href="tel:+254141482542">
-                  <Button size="lg" variant="outline" className="border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10 px-8">
-                    <Phone size={16} className="mr-2" />
-                    Call Us Now
-                  </Button>
-                </a>
-              </div>
-            </motion.div>
+              </Button>
+            </Reveal>
+
+            <ul className="grid gap-5 sm:grid-cols-2 lg:col-span-7">
+              {service.items.map((item, i) => (
+                <Reveal
+                  as="li"
+                  key={item.title}
+                  delay={(i % 2) * 90}
+                  className="surface-card group p-7 transition-[box-shadow,transform,border-color] duration-500 ease-out-expo hover:-translate-y-1 hover:border-primary/30 hover:shadow-lift"
+                >
+                  <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-secondary text-primary transition-colors duration-500 group-hover:bg-primary group-hover:text-primary-foreground">
+                    <item.icon aria-hidden className="h-5 w-5" />
+                  </span>
+                  <h3 className="mt-6 text-lg font-semibold text-foreground">{item.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
+                </Reveal>
+              ))}
+            </ul>
           </div>
         </section>
+      ))}
 
-        <CTABanner />
-      </main>
-      <Footer />
-    </div>
+      {/* FAQ — native <details>: accessible, zero JavaScript */}
+      <section className="border-t py-24 md:py-32">
+        <div className="container grid gap-12 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <SectionHeading
+              eyebrow="FAQ"
+              title={
+                <>
+                  Questions, <span className="serif-accent text-primary">answered</span>
+                </>
+              }
+              description="Can't find what you're looking for? Get in touch — we're happy to help."
+            />
+          </div>
+          <Reveal className="divide-y rounded-3xl border bg-card lg:col-span-8">
+            {faqs.map((f) => (
+              <details key={f.q} className="group px-6 md:px-8 [&_summary::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-6 text-left text-lg font-medium text-foreground">
+                  {f.q}
+                  <Plus
+                    aria-hidden
+                    className="h-5 w-5 shrink-0 text-primary transition-transform duration-300 group-open:rotate-45"
+                  />
+                </summary>
+                <p className="-mt-2 pb-6 leading-relaxed text-muted-foreground">{f.a}</p>
+              </details>
+            ))}
+          </Reveal>
+        </div>
+      </section>
+
+      <CTASection />
+    </>
   );
-};
-
-export default Services;
+}
