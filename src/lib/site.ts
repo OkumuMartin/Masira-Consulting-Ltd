@@ -6,7 +6,7 @@ export const SITE = {
   name: "Masira & CO Consulting Ltd",
   shortName: "Masira & CO",
   legalName: "Masira & Co Consulting Limited",
-  url: "https://masiraconsultingltd.com",
+  url: "https://www.masiraconsultingltd.com",
   tagline: "Integrated consulting for ambitious businesses.",
   description:
     "Masira & CO Consulting Ltd delivers management consulting, HR solutions, accounting, ICT and marketing services for SMEs, startups and corporates in Nairobi, Kenya and East Africa.",

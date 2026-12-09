@@ -3,4 +3,4 @@ Allow: /
 Disallow: /admin
 Disallow: /api/
 
-Sitemap: https://masiraconsultingltd.com/sitemap.xml
+Sitemap: https://www.masiraconsultingltd.com/sitemap.xml

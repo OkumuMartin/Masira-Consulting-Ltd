@@ -14,7 +14,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const SITE_URL = "https://masiraconsultingltd.com";
+const SITE_URL = "https://www.masiraconsultingltd.com";
 
 export async function prerender({ root = process.cwd(), dist = "dist", ssrDist = "dist-ssr" } = {}) {
   const distDir = path.resolve(root, dist);
